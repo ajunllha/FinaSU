@@ -108,7 +108,7 @@ private fun HomeScreenPreviewContent(
                     onClick = {},
                 )
             }
-            InfoCard(previewSystemInfo.copy(selinuxStatus = selinuxStatus))
+            InfoCard(systemInfo = previewSystemInfo.copy(selinuxStatus = selinuxStatus))
             SupportLinks(onOpenUrl = {})
         }
     }
