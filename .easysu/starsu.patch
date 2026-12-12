@@ -23118,18 +23118,21 @@ index 1a62173..e7ee3c9 100644
  /**
 diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
 new file mode 100644
-index 0000000..f970848
+index 0000000..7867778
 --- /dev/null
 +++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
-@@ -0,0 +1,327 @@
+@@ -0,0 +1,438 @@
 +package me.weishu.kernelsu.ui.screen.music
 +
 +import android.Manifest
 +import android.content.ContentUris
 +import android.content.pm.PackageManager
 +import android.media.MediaPlayer
++import android.net.Uri
 +import android.os.Build
 +import android.provider.MediaStore
++import android.provider.OpenableColumns
++import android.widget.Toast
 +import androidx.activity.compose.rememberLauncherForActivityResult
 +import androidx.activity.result.contract.ActivityResultContracts
 +import androidx.compose.foundation.background
@@ -23165,6 +23168,7 @@ index 0000000..f970848
 +import androidx.compose.runtime.mutableLongStateOf
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
 +import androidx.compose.runtime.setValue
 +import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
@@ -23178,8 +23182,10 @@ index 0000000..f970848
 +import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.unit.sp
 +import androidx.core.content.ContextCompat
++import java.io.File
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withContext
 +import me.weishu.kernelsu.R
 +import me.weishu.kernelsu.ui.component.EasySuGlass
@@ -23190,9 +23196,9 @@ index 0000000..f970848
 +    val title: String,
 +    val artist: String,
 +    val durationMs: Long,
-+) {
-+    val uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-+}
++    val uri: Uri,
++    val imported: Boolean = false,
++)
 +
 +private fun musicPermission(): String =
 +    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -23217,9 +23223,31 @@ index 0000000..f970848
 +
 +    var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
 +    var loaded by remember { mutableStateOf(false) }
-+    LaunchedEffect(hasPermission) {
-+        if (!hasPermission) return@LaunchedEffect
-+        tracks = withContext(Dispatchers.IO) { queryTracks(context) }
++    var refreshKey by remember { mutableIntStateOf(0) }
++    val scope = rememberCoroutineScope()
++    val importDoneText = stringResource(R.string.music_import_done)
++    val importFailedText = stringResource(R.string.music_import_failed)
++    val importLauncher = rememberLauncherForActivityResult(
++        ActivityResultContracts.OpenMultipleDocuments()
++    ) { uris ->
++        if (uris.isEmpty()) return@rememberLauncherForActivityResult
++        scope.launch {
++            val count = withContext(Dispatchers.IO) { importTracks(context, uris) }
++            if (count > 0) {
++                refreshKey++
++                Toast.makeText(
++                    context, importDoneText.format(count), Toast.LENGTH_SHORT
++                ).show()
++            } else {
++                Toast.makeText(context, importFailedText, Toast.LENGTH_SHORT).show()
++            }
++        }
++    }
++    LaunchedEffect(hasPermission, refreshKey) {
++        tracks = withContext(Dispatchers.IO) {
++            queryImportedTracks(context) +
++                if (hasPermission) queryTracks(context) else emptyList()
++        }
 +        loaded = true
 +    }
 +
@@ -23260,15 +23288,23 @@ index 0000000..f970848
 +    Column(
 +        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottomPadding),
 +    ) {
-+        Text(
-+            text = stringResource(R.string.music),
-+            color = Color.White,
-+            fontSize = 26.sp,
-+            fontWeight = FontWeight.Bold,
-+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-+        )
++        Row(
++            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            Text(
++                text = stringResource(R.string.music),
++                color = Color.White,
++                fontSize = 26.sp,
++                fontWeight = FontWeight.Bold,
++                modifier = Modifier.weight(1f),
++            )
++            Button(onClick = { importLauncher.launch(arrayOf("audio/*")) }) {
++                Text(stringResource(R.string.music_import))
++            }
++        }
 +        when {
-+            !hasPermission -> {
++            !hasPermission && tracks.isEmpty() -> {
 +                Column(
 +                    modifier = Modifier.fillMaxWidth().padding(20.dp),
 +                    horizontalAlignment = Alignment.CenterHorizontally,
@@ -23289,7 +23325,7 @@ index 0000000..f970848
 +            }
 +            else -> {
 +                LazyColumn(modifier = Modifier.weight(1f).padding(horizontal = 16.dp)) {
-+                    itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
++                    itemsIndexed(tracks, key = { _, track -> track.uri.toString() }) { index, track ->
 +                        val selected = index == currentIndex
 +                        Row(
 +                            modifier = Modifier
@@ -23319,8 +23355,12 @@ index 0000000..f970848
 +                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
 +                                )
 +                                Text(
-+                                    track.artist.ifBlank {
-+                                        stringResource(R.string.music_unknown_artist)
++                                    if (track.imported) {
++                                        stringResource(R.string.music_imported)
++                                    } else {
++                                        track.artist.ifBlank {
++                                            stringResource(R.string.music_unknown_artist)
++                                        }
 +                                    },
 +                                    color = EasySuGlass.Muted,
 +                                    fontSize = 12.sp,
@@ -23433,16 +23473,87 @@ index 0000000..f970848
 +            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
 +            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
 +            while (cursor.moveToNext()) {
++                val id = cursor.getLong(idCol)
 +                result += MusicTrack(
-+                    id = cursor.getLong(idCol),
++                    id = id,
 +                    title = cursor.getString(titleCol) ?: "",
 +                    artist = cursor.getString(artistCol) ?: "",
 +                    durationMs = cursor.getLong(durationCol),
++                    uri = ContentUris.withAppendedId(
++                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id
++                    ),
 +                )
 +            }
 +        }
 +    }
 +    return result
++}
++
++private fun importedMusicDir(context: android.content.Context): File =
++    File(context.filesDir, "music").apply { mkdirs() }
++
++/** Copy user-picked audio into the app dir so it stays playable without permission. */
++private fun importTracks(context: android.content.Context, uris: List<Uri>): Int {
++    var count = 0
++    val dir = importedMusicDir(context)
++    for (uri in uris) {
++        runCatching {
++            var name = "music_${System.currentTimeMillis()}"
++            context.contentResolver.query(
++                uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
++            )?.use { cursor ->
++                if (cursor.moveToFirst()) {
++                    cursor.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
++                }
++            }
++            name = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
++            var dest = File(dir, name)
++            if (dest.exists()) {
++                val base = name.substringBeforeLast('.', name)
++                val ext = name.substringAfterLast('.', "")
++                dest = File(
++                    dir,
++                    base + "_" + System.currentTimeMillis() +
++                        if (ext.isEmpty()) "" else ".$ext"
++                )
++            }
++            val input = context.contentResolver.openInputStream(uri)
++                ?: error("cannot open picked audio")
++            input.use { stream ->
++                dest.outputStream().use { stream.copyTo(it) }
++            }
++            if (dest.length() == 0L) {
++                dest.delete()
++                error("empty audio file")
++            }
++            count++
++        }
++    }
++    return count
++}
++
++private fun queryImportedTracks(context: android.content.Context): List<MusicTrack> {
++    val dir = importedMusicDir(context)
++    val files = dir.listFiles()?.filter { it.isFile } ?: return emptyList()
++    return files.sortedBy { it.name.lowercase() }.map { file ->
++        var duration = 0L
++        runCatching {
++            val retriever = android.media.MediaMetadataRetriever()
++            retriever.setDataSource(file.absolutePath)
++            duration = retriever.extractMetadata(
++                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
++            )?.toLongOrNull() ?: 0L
++            retriever.release()
++        }
++        MusicTrack(
++            id = -file.absolutePath.hashCode().toLong(),
++            title = file.nameWithoutExtension,
++            artist = "",
++            durationMs = duration,
++            uri = Uri.fromFile(file),
++            imported = true,
++        )
++    }
 +}
 +
 +private fun formatDuration(ms: Long): String {
@@ -70145,7 +70256,7 @@ index 307039f..e74f7a1 100644
      <string name="susfs_restore_schema1">恢复配方版本1 备份嘞</string>
      <string name="susfs_restore_schema1_hint">使用静态元数据迁移前收好的原始配方嘞。</string>
 diff --git a/manager/app/src/main/res/values-zh-rCN/strings.xml b/manager/app/src/main/res/values-zh-rCN/strings.xml
-index d5c7dc8..f9a7d7d 100644
+index d5c7dc8..c6f5ff9 100644
 --- a/manager/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/manager/app/src/main/res/values-zh-rCN/strings.xml
 @@ -6,7 +6,7 @@
@@ -70238,7 +70349,7 @@ index d5c7dc8..f9a7d7d 100644
      <string name="guide_repo_action">打开仓库</string>
      <string name="guide_features_title">内置能力</string>
      <string name="guide_features_desc">四个引擎内置于管理器中，无需额外安装模块。</string>
-@@ -1089,4 +1089,39 @@
+@@ -1089,4 +1089,43 @@
      <string name="susfs_priority_missing">应用未安装或暂时无法读取</string>
      <string name="susfs_priority_load_error">无法读取应用列表。</string>
      <string name="susfs_priority_empty">没有匹配的应用。</string>
@@ -70277,6 +70388,10 @@ index d5c7dc8..f9a7d7d 100644
 +    <string name="music_grant">允许</string>
 +    <string name="music_empty">没有找到本地音乐。</string>
 +    <string name="music_unknown_artist">未知歌手</string>
++    <string name="music_import">导入音乐</string>
++    <string name="music_imported">已导入</string>
++    <string name="music_import_done">已导入 %d 首</string>
++    <string name="music_import_failed">导入失败</string>
  </resources>
 diff --git a/manager/app/src/main/res/values-zh-rCN/sui.xml b/manager/app/src/main/res/values-zh-rCN/sui.xml
 index 3da3558..25e4f0f 100644
@@ -71002,7 +71117,7 @@ index 09e681e..e34f065 100644
 +    <color name="ic_launcher_background_default">#FFC9D8EE</color>
  </resources>
 diff --git a/manager/app/src/main/res/values/strings.xml b/manager/app/src/main/res/values/strings.xml
-index df499e6..3e3ddc9 100644
+index df499e6..8abbab5 100644
 --- a/manager/app/src/main/res/values/strings.xml
 +++ b/manager/app/src/main/res/values/strings.xml
 @@ -6,7 +6,7 @@
@@ -71087,7 +71202,7 @@ index df499e6..3e3ddc9 100644
      <string name="guide_repo_action">Open repository</string>
      <string name="guide_features_title">What\'s built in</string>
      <string name="guide_features_desc">Four engines run inside the manager, no extra module required.</string>
-@@ -1094,4 +1094,39 @@
+@@ -1094,4 +1094,43 @@
      <string name="susfs_priority_missing">Not installed or currently unavailable</string>
      <string name="susfs_priority_load_error">Could not load the app list.</string>
      <string name="susfs_priority_empty">No matching apps.</string>
@@ -71126,6 +71241,10 @@ index df499e6..3e3ddc9 100644
 +    <string name="music_grant">Allow</string>
 +    <string name="music_empty">No local music found.</string>
 +    <string name="music_unknown_artist">Unknown artist</string>
++    <string name="music_import">Import</string>
++    <string name="music_imported">Imported</string>
++    <string name="music_import_done">Imported %d track(s)</string>
++    <string name="music_import_failed">Import failed</string>
  </resources>
 diff --git a/manager/app/src/main/res/values/sui.xml b/manager/app/src/main/res/values/sui.xml
 index 6f95074..23a0028 100644
