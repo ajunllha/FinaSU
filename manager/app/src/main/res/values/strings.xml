@@ -22,7 +22,7 @@
     <string name="home_not_installed">Not installed</string>
     <string name="home_click_to_install">Tap to install</string>
     <string name="home_working">Working</string>
-    <string name="home_tile_status">KernelSU</string>
+    <string name="home_tile_status">StarSU</string>
     <string name="home_tile_manager">StarSU</string>
     <string name="home_tile_system">System info</string>
     <string name="home_tile_device">Device</string>
@@ -167,7 +167,7 @@
     <string name="home_learn_kernelsu_url">https://kernelsu.org/guide/what-is-kernelsu.html</string>
     <string name="home_click_to_learn_kernelsu">Learn how to install KernelSU and use modules.</string>
     <string name="home_learn_finasu">Learn about StarSU</string>
-    <string name="home_learn_finasu_url">https://github.com/ajunllha/StarSU</string>
+    <string name="home_learn_finasu_url">https://github.com/ajunllha/FinaSU</string>
     <string name="home_click_to_learn_finasu">Discover StarSU\'s features and modules.</string>
     <string name="home_support_title">Support Us</string>
     <string name="home_support_content">KernelSU is, and always will be, free, and open source. However, you can show us that you care by making a donation.</string>
@@ -1063,7 +1063,7 @@
     <string name="guide_welcome_desc">Kernel-level root management with a Zygisk engine, a Shizuku API backend, VFS path redirection and a module mount engine built in.</string>
     <string name="guide_repo_title">Open source on GitHub</string>
     <string name="guide_repo_desc">Source code, issue reports and release notes all live in the repository.</string>
-    <string name="guide_repo_url">github.com/ajunllha/StarSU</string>
+    <string name="guide_repo_url">github.com/ajunllha/FinaSU</string>
     <string name="guide_repo_action">Open repository</string>
     <string name="guide_features_title">What\'s built in</string>
     <string name="guide_features_desc">Four engines run inside the manager, no extra module required.</string>

@@ -11,10 +11,10 @@ import org.junit.Test
 class DownloaderTest {
 
     @Test
-    fun `parses the released FinaSU asset name`() {
+    fun `parses the released StarSU asset name`() {
         assertEquals(
             "0.1.0-dev1" to 32817,
-            parseReleaseAssetName("FinaSU_v0.1.0-dev1_32817-release.apk"),
+            parseReleaseAssetName("StarSU_v0.1.0-dev1_32817-release.apk"),
         )
     }
 

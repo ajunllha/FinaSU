@@ -13,7 +13,7 @@
     <string name="home_not_installed">还没上灶</string>
     <string name="home_click_to_install">点一下上灶</string>
     <string name="home_working">灶上忙着</string>
-    <string name="home_tile_status">KernelSU</string>
+    <string name="home_tile_status">StarSU</string>
     <string name="home_tile_manager">StarSU</string>
     <string name="home_tile_system">饭庄信息</string>
     <string name="home_tile_device">灶具</string>

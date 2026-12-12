@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -129,28 +131,57 @@ fun MusicPage(bottomPadding: Dp) {
     }
 
     val player = remember { MediaPlayer() }
-    var currentIndex by remember { mutableIntStateOf(-1) }
+    // Identity by uri, not index: importing/granting refreshes the list and
+    // shifts indices, which would point the controls at the wrong track.
+    var currentUri by remember { mutableStateOf<String?>(null) }
+    val currentIndex = tracks.indexOfFirst { it.uri.toString() == currentUri }
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
 
     fun playAt(index: Int) {
         if (index !in tracks.indices) return
+        val track = tracks[index]
         runCatching {
             player.reset()
-            player.setDataSource(context, tracks[index].uri)
+            player.setDataSource(context, track.uri)
             player.prepare()
             player.start()
-            currentIndex = index
+            currentUri = track.uri.toString()
             isPlaying = true
             positionMs = 0L
             durationMs = player.duration.toLong().coerceAtLeast(0L)
+        }.onFailure {
+            runCatching { player.reset() }
+            isPlaying = false
         }
     }
 
+    val latestTracks by rememberUpdatedState(tracks)
+    val latestIndex by rememberUpdatedState(currentIndex)
     DisposableEffect(Unit) {
         player.setOnCompletionListener {
-            if (tracks.isNotEmpty()) playAt((currentIndex + 1) % tracks.size)
+            val list = latestTracks
+            if (list.isNotEmpty()) {
+                val next = (latestIndex + 1).mod(list.size)
+                val track = list[next]
+                runCatching {
+                    player.reset()
+                    player.setDataSource(context, track.uri)
+                    player.prepare()
+                    player.start()
+                    currentUri = track.uri.toString()
+                    isPlaying = true
+                    positionMs = 0L
+                    durationMs = player.duration.toLong().coerceAtLeast(0L)
+                }.onFailure { isPlaying = false }
+            } else {
+                isPlaying = false
+            }
+        }
+        player.setOnErrorListener { _, _, _ ->
+            isPlaying = false
+            true
         }
         onDispose { runCatching { player.release() } }
     }
@@ -180,19 +211,24 @@ fun MusicPage(bottomPadding: Dp) {
                 Text(stringResource(R.string.music_import))
             }
         }
-        when {
-            !hasPermission && tracks.isEmpty() -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(stringResource(R.string.music_no_permission), color = Color.White)
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = { permissionLauncher.launch(musicPermission()) }) {
-                        Text(stringResource(R.string.music_grant))
-                    }
+        if (!hasPermission) {
+            // Builtin/imported tracks keep the list non-empty, so the grant
+            // entry must not depend on the list being empty.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.music_no_permission),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = { permissionLauncher.launch(musicPermission()) }) {
+                    Text(stringResource(R.string.music_grant))
                 }
             }
+        }
+        when {
             loaded && tracks.isEmpty() -> {
                 Text(
                     stringResource(R.string.music_empty),
@@ -284,7 +320,11 @@ fun MusicPage(bottomPadding: Dp) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Slider(
-                    value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
+                    value = if (durationMs > 0) {
+                        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    },
                     onValueChange = { fraction ->
                         if (durationMs > 0) {
                             val target = (fraction * durationMs).toLong()
@@ -376,6 +416,7 @@ private fun importTracks(context: android.content.Context, uris: List<Uri>): Int
     var count = 0
     val dir = importedMusicDir(context)
     for (uri in uris) {
+        var destFile: File? = null
         runCatching {
             var name = "music_${System.currentTimeMillis()}"
             context.contentResolver.query(
@@ -396,16 +437,19 @@ private fun importTracks(context: android.content.Context, uris: List<Uri>): Int
                         if (ext.isEmpty()) "" else ".$ext"
                 )
             }
+            destFile = dest
             val input = context.contentResolver.openInputStream(uri)
                 ?: error("cannot open picked audio")
             input.use { stream ->
                 dest.outputStream().use { stream.copyTo(it) }
             }
             if (dest.length() == 0L) {
-                dest.delete()
                 error("empty audio file")
             }
             count++
+        }.onFailure {
+            // Do not leave a partial file behind to be listed as a track.
+            destFile?.let { runCatching { it.delete() } }
         }
     }
     return count
@@ -414,15 +458,18 @@ private fun importTracks(context: android.content.Context, uris: List<Uri>): Int
 private fun queryImportedTracks(context: android.content.Context): List<MusicTrack> {
     val dir = importedMusicDir(context)
     val files = dir.listFiles()?.filter { it.isFile } ?: return emptyList()
-    return files.sortedBy { it.name.lowercase() }.map { file ->
+    return files.sortedBy { it.name.lowercase(Locale.ROOT) }.map { file ->
         var duration = 0L
         runCatching {
             val retriever = android.media.MediaMetadataRetriever()
-            retriever.setDataSource(file.absolutePath)
-            duration = retriever.extractMetadata(
-                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
-            )?.toLongOrNull() ?: 0L
-            retriever.release()
+            try {
+                retriever.setDataSource(file.absolutePath)
+                duration = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+            } finally {
+                retriever.release()
+            }
         }
         MusicTrack(
             id = -file.absolutePath.hashCode().toLong(),
@@ -452,20 +499,30 @@ private fun queryBuiltinTracks(context: android.content.Context): List<MusicTrac
         runCatching {
             val dest = File(dir, name)
             if (!dest.exists() || dest.length() == 0L) {
+                // Copy via a temp file so an interrupted first copy cannot
+                // leave a truncated track that is never re-copied.
+                val tmp = File(dir, "$name.tmp")
                 context.assets.open("music/$name").use { input ->
-                    dest.outputStream().use { input.copyTo(it) }
+                    tmp.outputStream().use { input.copyTo(it) }
+                }
+                if (tmp.length() == 0L || !tmp.renameTo(dest)) {
+                    tmp.delete()
+                    error("builtin copy failed")
                 }
             }
             var duration = 0L
             runCatching {
                 val retriever = android.media.MediaMetadataRetriever()
-                retriever.setDataSource(dest.absolutePath)
-                duration = retriever.extractMetadata(
-                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
-                )?.toLongOrNull() ?: 0L
-                retriever.release()
+                try {
+                    retriever.setDataSource(dest.absolutePath)
+                    duration = retriever.extractMetadata(
+                        android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                    )?.toLongOrNull() ?: 0L
+                } finally {
+                    retriever.release()
+                }
             }
-            val key = name.substringBeforeLast('.').lowercase()
+            val key = name.substringBeforeLast('.').lowercase(Locale.ROOT)
             val (title, artist) = meta[key] ?: (name.substringBeforeLast('.') to "")
             MusicTrack(
                 id = -("builtin:$name").hashCode().toLong(),
@@ -481,5 +538,5 @@ private fun queryBuiltinTracks(context: android.content.Context): List<MusicTrac
 
 private fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+    return "%d:%02d".format(Locale.ROOT, totalSeconds / 60, totalSeconds % 60)
 }

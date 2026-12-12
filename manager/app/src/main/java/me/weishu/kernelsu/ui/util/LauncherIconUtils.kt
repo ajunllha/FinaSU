@@ -22,8 +22,6 @@ object LauncherIconUtils {
 
     const val PREF_ICON_STYLE = "launcher_icon_style"
     const val STYLE_DEFAULT = "default"
-    const val STYLE_GEOMETRY = "geometry"
-    const val STYLE_KERNELSU = "kernelsu"
 
     val styles = listOf(STYLE_DEFAULT)
 

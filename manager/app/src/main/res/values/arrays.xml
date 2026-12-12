@@ -2,7 +2,7 @@
 <resources>
     <!-- Language picker entries. Kept in sync with the locale directories. FolkPatch's curated
          set is a superset: StarSU intentionally omits the "文言" (zh-WY) variant for now. -->
-    <string-array name="languages">
+    <string-array name="languages" translatable="false">
         <item>@string/system_default</item>
         <item>English</item>
         <item>Polski</item>
@@ -25,7 +25,7 @@
         <item>方块世界</item>
     </string-array>
 
-    <string-array name="languages_values">
+    <string-array name="languages_values" translatable="false">
         <item>default</item>
         <item>en</item>
         <item>pl</item>

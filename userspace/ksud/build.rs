@@ -310,6 +310,7 @@ fn main() {
             (0, "0.0.0".to_string())
         }
     };
+    println!("cargo:rerun-if-env-changed=KSU_PACKAGE_NAME");
     if env::var("KSU_PACKAGE_NAME").is_err() {
         println!("cargo:rustc-env=KSU_PACKAGE_NAME=com.kaer.starsu");
     }

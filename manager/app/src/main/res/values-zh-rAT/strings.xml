@@ -13,7 +13,7 @@
     <string name="home_not_installed">未蒙神恩</string>
     <string name="home_click_to_install">点触蒙恩</string>
     <string name="home_working">圣光运转中</string>
-    <string name="home_tile_status">KernelSU</string>
+    <string name="home_tile_status">StarSU</string>
     <string name="home_tile_manager">StarSU</string>
     <string name="home_tile_system">圣域情报</string>
     <string name="home_tile_device">圣器</string>

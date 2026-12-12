@@ -38,6 +38,7 @@ import me.weishu.kernelsu.ui.LocalUiSkin
 import me.weishu.kernelsu.ui.component.bottombar.BottomBar
 import me.weishu.kernelsu.ui.component.bottombar.BottomBarDestination
 import me.weishu.kernelsu.ui.component.bottombar.NavigationBadgeState
+import me.weishu.kernelsu.ui.component.bottombar.NavBarVisibilityConfig
 import me.weishu.kernelsu.ui.component.bottombar.rememberMainPagerState
 import me.weishu.kernelsu.ui.component.security.AppAuthenticator
 import me.weishu.kernelsu.ui.component.security.LocalAppAuthenticator
@@ -130,7 +131,7 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, skin: String, on
     val density = remember(systemDensity) {
         Density(systemDensity.density * repository.pageScale, systemDensity.fontScale)
     }
-    val destinations = remember { BottomBarDestination.entries }
+    val destinations = remember { NavBarVisibilityConfig.visibleDestinations() }
     val pagerState = rememberPagerState(pageCount = { destinations.size })
     val scope = rememberCoroutineScope()
     val mainPagerState = rememberMainPagerState(pagerState, destinations, scope)
@@ -199,10 +200,14 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, skin: String, on
                                         SuperUserPager(navigator, bottomPadding, current)
                                     BottomBarDestination.Module ->
                                         ModulePager(bottomPadding, current)
-                                    BottomBarDestination.Terminal ->
-                                        me.weishu.kernelsu.ui.screen.terminal.TerminalPage(bottomPadding)
-                                    BottomBarDestination.Music ->
-                                        me.weishu.kernelsu.ui.screen.music.MusicPage(bottomPadding)
+                                    // Preview must not start a real shell or scan music.
+                                    BottomBarDestination.Terminal, BottomBarDestination.Music ->
+                                        Box(Modifier.fillMaxSize()) {
+                                            Text(
+                                                destinations[page].themeKey,
+                                                modifier = Modifier.padding(20.dp),
+                                            )
+                                        }
                                     BottomBarDestination.Setting ->
                                         SettingPager(navigator, bottomPadding, current)
                                 }

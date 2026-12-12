@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
@@ -39,7 +38,6 @@ enum class SuiPermissionDecision(val allowed: Boolean, val shell: Boolean, val o
 object SuiPermissionHost {
     private const val TAG = "SuiManagement"
     private const val API_VERSION = 13
-    private const val PACKAGE_NAME = "com.kaer.starsu"
 
     private const val KEY_PACKAGE_NAME = "shizuku:attach-package-name"
     private const val KEY_API_VERSION = "shizuku:attach-api-version"
@@ -74,7 +72,7 @@ object SuiPermissionHost {
             service.attachApplication(
                 application,
                 Bundle().apply {
-                    putString(KEY_PACKAGE_NAME, PACKAGE_NAME)
+                    putString(KEY_PACKAGE_NAME, appContext?.packageName ?: "com.kaer.starsu")
                     putInt(KEY_API_VERSION, API_VERSION)
                     putBoolean(KEY_HANDOFF, false)
                 },

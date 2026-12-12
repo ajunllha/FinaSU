@@ -39,7 +39,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,7 +134,7 @@ private fun NavCustomIconsSection() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    val revision by BottomBarIconConfig.revision.collectAsState()
+    val revision by BottomBarIconConfig.revision.collectAsStateWithLifecycle()
     val customEnabled = remember(revision) { BottomBarIconConfig.isEnabled }
     var iconPickTarget by remember { mutableStateOf<BottomBarDestination?>(null) }
     val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -189,7 +189,7 @@ private fun NavCustomIconsSection() {
 
 @Composable
 private fun NavLayoutSection() {
-    val revision by NavBarVisibilityConfig.revision.collectAsState()
+    val revision by NavBarVisibilityConfig.revision.collectAsStateWithLifecycle()
     val visibility = remember(revision) {
         NavBarVisibilityConfig.hideable.associateWith { NavBarVisibilityConfig.isVisible(it) }
     }
@@ -220,11 +220,11 @@ private fun NavLayoutSection() {
 
 @Composable
 private fun NavModeSection() {
-    val navModeRevision by NavModeConfig.revision.collectAsState()
+    val navModeRevision by NavModeConfig.revision.collectAsStateWithLifecycle()
     val navMode = remember(navModeRevision) { NavModeConfig.mode }
     val pageSwipe = remember(navModeRevision) { NavModeConfig.pageSwipe }
     val coui = LocalUiSkin.current == UiSkin.COUI
-    val floatingRevision by FloatingBarConfig.revision.collectAsState()
+    val floatingRevision by FloatingBarConfig.revision.collectAsStateWithLifecycle()
     val floatingStyle = remember(floatingRevision) { FloatingBarConfig.style }
     val floatingCompact = remember(floatingRevision) { FloatingBarConfig.compact }
     val floatingGlass = remember(floatingRevision) { FloatingBarConfig.glass }
@@ -244,7 +244,7 @@ private fun NavModeSection() {
         stringResource(R.string.settings_nav_mode_rail),
         stringResource(R.string.settings_nav_mode_floating),
     )
-    val iconAnimationRevision by NavIconAnimationConfig.revision.collectAsState()
+    val iconAnimationRevision by NavIconAnimationConfig.revision.collectAsStateWithLifecycle()
     val iconAnimation = remember(iconAnimationRevision) { NavIconAnimationConfig.animation }
     val iconAnimations = NavIconAnimation.entries
     val iconAnimationLabels = listOf(

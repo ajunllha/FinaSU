@@ -128,8 +128,8 @@ fun EasySuPageBackground(modifier: Modifier = Modifier) {
 /** Staggered fade + rise entrance. */
 @Composable
 fun Modifier.easySuEntrance(index: Int = 0): Modifier {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
+    val progress = remember(index) { Animatable(0f) }
+    LaunchedEffect(index) {
         delay((index * 70).toLong())
         progress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
     }

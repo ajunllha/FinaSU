@@ -99,7 +99,7 @@ private class TerminalSession {
     fun destroy() {
         generation++
         runCatching { writer?.close() }
-        runCatching { process?.destroy() }
+        runCatching { process?.destroyForcibly() }
         writer = null
         process = null
     }
@@ -178,6 +178,11 @@ private fun TerminalContent(
             withContext(Dispatchers.Main) { isRoot = root }
             runCatching {
                 val process = EasySuShell.startInteractive(context)
+                if (session.generation != gen) {
+                    // A newer session (or dispose) won; do not leak this shell.
+                    runCatching { process.destroyForcibly() }
+                    return@launch
+                }
                 session.process = process
                 session.writer = BufferedWriter(OutputStreamWriter(process.outputStream))
                 withContext(Dispatchers.Main) {
@@ -208,20 +213,33 @@ private fun TerminalContent(
         appendLine((if (isRoot == true) "# " else "$ ") + cmd, isCommand = true)
         running = true
         scope.launch(Dispatchers.IO) {
+            if (session.writer == null || session.process?.isAlive != true) {
+                withContext(Dispatchers.Main) { startSession() }
+            }
+            // Wait for the (re)started shell instead of dropping the command
+            // after a fixed sleep; root probing can take seconds.
+            var waitedMs = 0
+            while ((session.writer == null || session.process?.isAlive != true) &&
+                waitedMs < 10_000
+            ) {
+                Thread.sleep(100)
+                waitedMs += 100
+            }
             val writer = session.writer
             if (writer == null || session.process?.isAlive != true) {
-                withContext(Dispatchers.Main) { startSession() }
-                // give the new shell a moment, then write
-                Thread.sleep(400)
-            }
-            runCatching {
-                session.writer?.apply {
-                    write(cmd)
-                    newLine()
-                    flush()
+                scope.launch(Dispatchers.Main) {
+                    appendLine("shell not ready, command not sent: $cmd")
                 }
-            }.onFailure { e ->
-                scope.launch(Dispatchers.Main) { appendLine("write failed: ${e.message}") }
+            } else {
+                runCatching {
+                    writer.apply {
+                        write(cmd)
+                        newLine()
+                        flush()
+                    }
+                }.onFailure { e ->
+                    scope.launch(Dispatchers.Main) { appendLine("write failed: ${e.message}") }
+                }
             }
             scope.launch(Dispatchers.Main) { running = false }
         }
@@ -252,11 +270,24 @@ private fun TerminalContent(
                 }
             }.getOrNull() ?: "script.sh"
             val dir = File(context.cacheDir, "scripts").apply { mkdirs() }
-            val dest = File(dir, name)
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { inputStream ->
+            // DISPLAY_NAME is attacker-controlled: basename + sanitize so it
+            // cannot escape the scripts dir, and never reuse a stale file.
+            val safeName = File(name).name
+                .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
+                .takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "script.sh"
+            val dest = File(dir, "${System.currentTimeMillis()}_$safeName")
+            val copied = runCatching {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: error("cannot open picked script")
+                input.use { inputStream ->
                     dest.outputStream().use { inputStream.copyTo(it) }
                 }
+                dest.length() > 0
+            }.getOrDefault(false)
+            if (!copied) {
+                runCatching { dest.delete() }
+                withContext(Dispatchers.Main) { appendLine("script copy failed: $safeName") }
+                return@launch
             }
             withContext(Dispatchers.Main) { confirmScript = dest.absolutePath }
         }

@@ -14,6 +14,8 @@
 #include "kernelsu.h"
 
 const char *ksu_manager_pkgs[] = {
+  "com.kaer.starsu",
+  "com.kaer.starsu.pr",
   "me.weishu.kernelsu",
   "com.rifsxd.ksunext",
 };

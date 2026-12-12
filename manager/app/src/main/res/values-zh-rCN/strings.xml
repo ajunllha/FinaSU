@@ -22,7 +22,7 @@
     <string name="home_not_installed">未安装</string>
     <string name="home_click_to_install">点击安装</string>
     <string name="home_working">工作中</string>
-    <string name="home_tile_status">KernelSU</string>
+    <string name="home_tile_status">StarSU</string>
     <string name="home_tile_manager">StarSU</string>
     <string name="home_tile_system">系统信息</string>
     <string name="home_tile_device">设备</string>
@@ -146,7 +146,7 @@
     <string name="home_learn_kernelsu_url">https://kernelsu.org/zh_CN/guide/what-is-kernelsu.html</string>
     <string name="home_click_to_learn_kernelsu">了解如何安装 KernelSU 以及如何开发模块</string>
     <string name="home_learn_finasu">了解 StarSU</string>
-    <string name="home_learn_finasu_url">https://github.com/ajunllha/StarSU</string>
+    <string name="home_learn_finasu_url">https://github.com/ajunllha/FinaSU</string>
     <string name="home_click_to_learn_finasu">了解 StarSU 的功能与模块</string>
     <string name="home_support_title">支持开发</string>
     <string name="home_support_content">KernelSU 将保持免费开源，向开发者捐赠以表示支持</string>
@@ -1058,7 +1058,7 @@
     <string name="guide_welcome_desc">内核级 Root 管理，内置 Zygisk 实现、Shizuku API 后端、VFS 路径重定向与模块挂载引擎。</string>
     <string name="guide_repo_title">开源在 GitHub</string>
     <string name="guide_repo_desc">源码、问题反馈和版本更新都在仓库里。</string>
-    <string name="guide_repo_url">github.com/ajunllha/StarSU</string>
+    <string name="guide_repo_url">github.com/ajunllha/FinaSU</string>
     <string name="guide_repo_action">打开仓库</string>
     <string name="guide_features_title">内置能力</string>
     <string name="guide_features_desc">四个引擎内置于管理器中，无需额外安装模块。</string>

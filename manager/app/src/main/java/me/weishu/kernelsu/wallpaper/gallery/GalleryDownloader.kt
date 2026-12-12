@@ -14,7 +14,7 @@ import java.io.File
 
 /**
  * Saves a wallpaper into the user-visible gallery. On Android Q+ this uses
- * MediaStore (`Pictures/FinaSU`); older releases fall back to the app's
+ * MediaStore (`Pictures/StarSU`); older releases fall back to the app's
  * external pictures directory (no extra runtime permission required).
  */
 object WallpaperDownloader {
@@ -52,7 +52,7 @@ object WallpaperDownloader {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(fileName))
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/FinaSU")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/StarSU")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
@@ -62,7 +62,7 @@ object WallpaperDownloader {
         values.clear()
         values.put(MediaStore.MediaColumns.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
-        return Result.Success(uri, "Pictures/FinaSU")
+        return Result.Success(uri, "Pictures/StarSU")
     }
 
     private fun saveToAppPictures(context: Context, fileName: String, bytes: ByteArray): Result {

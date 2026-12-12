@@ -68,6 +68,7 @@ import me.weishu.kernelsu.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,10 +93,16 @@ private val TEXT_EXTENSIONS = setOf(
 
 private fun formatSize(size: Long): String = when {
     size < 1024 -> "$size B"
-    size < 1024 * 1024 -> "%.1f KB".format(size / 1024.0)
-    size < 1024 * 1024 * 1024 -> "%.1f MB".format(size / 1024.0 / 1024)
-    else -> "%.2f GB".format(size / 1024.0 / 1024 / 1024)
+    size < 1024 * 1024 -> "%.1f KB".format(Locale.ROOT, size / 1024.0)
+    size < 1024 * 1024 * 1024 -> "%.1f MB".format(Locale.ROOT, size / 1024.0 / 1024)
+    else -> "%.2f GB".format(Locale.ROOT, size / 1024.0 / 1024 / 1024)
 }
+
+private const val MAX_EDIT_BYTES = 1048576L
+
+/** A single path segment: no separators, no traversal, not blank. */
+private fun isValidName(name: String): Boolean =
+    name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\u0000' !in name
 
 /** StarSU file manager: root browsing via shell, plain fallback without root. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,12 +128,13 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
     var editorText by remember { mutableStateOf("") }
     var editorLoading by remember { mutableStateOf(false) }
 
-    fun refresh() {
+    fun refresh(clearError: Boolean = true) {
         loading = true
-        error = null
+        if (clearError) error = null
+        val pathSnapshot = currentPath
         scope.launch(Dispatchers.IO) {
             val root = EasySuShell.isRoot(context)
-            val dir = EasySuShell.quote(currentPath)
+            val dir = EasySuShell.quote(pathSnapshot)
             val command = "cd -- $dir 2>/dev/null && ls -A1 | while IFS= read -r n; do " +
                 "s=\$(stat -c '%F|%s|%Y|%a' -- \"\$n\" 2>/dev/null); " +
                 "[ -n \"\$s\" ] && printf '%s|%s\\n' \"\$s\" \"\$n\"; done"
@@ -138,7 +146,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                 if (name.isEmpty()) return@mapNotNull null
                 FileEntry(
                     name = name,
-                    path = if (currentPath.endsWith("/")) currentPath + name else "$currentPath/$name",
+                    path = if (pathSnapshot.endsWith("/")) pathSnapshot + name else "$pathSnapshot/$name",
                     isDirectory = parts[0].contains("directory"),
                     size = parts[1].toLongOrNull() ?: 0L,
                     modified = (parts[2].toLongOrNull() ?: 0L) * 1000,
@@ -146,7 +154,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                 )
             }.sortedWith(
                 compareByDescending<FileEntry> { it.isDirectory }
-                    .thenBy { it.name.lowercase() },
+                    .thenBy { it.name.lowercase(Locale.ROOT) },
             )
             withContext(Dispatchers.Main) {
                 isRoot = root
@@ -155,6 +163,8 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                 loading = false
                 if (code != 0 && parsed.isEmpty()) {
                     error = output.trim().ifEmpty { "ls failed ($code)" }
+                } else if (clearError) {
+                    error = null
                 }
             }
         }
@@ -164,13 +174,23 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
         scope.launch(Dispatchers.IO) {
             val (code, output) = EasySuShell.exec(context, command)
             withContext(Dispatchers.Main) {
-                if (code != 0) error = output.trim().ifEmpty { "failed ($code)" }
-                refresh()
+                // Refresh must not erase the operation error before it is seen.
+                refresh(clearError = false)
+                error = if (code != 0) {
+                    output.trim().ifEmpty { "failed ($code)" }
+                } else {
+                    null
+                }
             }
         }
     }
 
-    fun openEditor(path: String) {
+    fun openEditor(path: String, size: Long = 0L) {
+        if (size > MAX_EDIT_BYTES) {
+            // Editing would silently truncate the file to the read cap.
+            error = "file too large to edit (${formatSize(size)})"
+            return
+        }
         editorPath = path
         editorLoading = true
         editorText = ""
@@ -209,9 +229,18 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val dest = File(File(entry.path).parentFile, name).absolutePath
                         renameEntry = null
-                        runOp("mv -- ${EasySuShell.quote(entry.path)} ${EasySuShell.quote(dest)}")
+                        if (!isValidName(name)) {
+                            error = "invalid name: $name"
+                        } else if (name != entry.name && entries.any { it.name == name }) {
+                            error = "already exists: $name"
+                        } else if (name != entry.name) {
+                            val dest = File(File(entry.path).parentFile, name).absolutePath
+                            runOp(
+                                "mv -- ${EasySuShell.quote(entry.path)} " +
+                                    EasySuShell.quote(dest),
+                            )
+                        }
                     },
                 ) { Text(stringResource(android.R.string.ok)) }
             },
@@ -323,7 +352,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                     TextButton(
                         onClick = {
                             scriptEntry = null
-                            openEditor(entry.path)
+                            openEditor(entry.path, entry.size)
                         },
                     ) { Text(stringResource(R.string.file_edit)) }
                     TextButton(onClick = { scriptEntry = null }) {
@@ -367,7 +396,11 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                 TextButton(
                     onClick = {
                         showNewDialog = false
-                        if (name.isNotBlank()) {
+                        if (!isValidName(name)) {
+                            error = "invalid name: $name"
+                        } else if (entries.any { it.name == name }) {
+                            error = "already exists: $name"
+                        } else {
                             val dest = if (currentPath.endsWith("/")) {
                                 currentPath + name
                             } else {
@@ -375,7 +408,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                             }
                             runOp(
                                 if (isFolder) {
-                                    "mkdir -p -- ${EasySuShell.quote(dest)}"
+                                    "mkdir -- ${EasySuShell.quote(dest)}"
                                 } else {
                                     "touch -- ${EasySuShell.quote(dest)}"
                                 },
@@ -413,6 +446,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                     },
                     actions = {
                         TextButton(
+                            enabled = !editorLoading,
                             onClick = {
                                 scope.launch(Dispatchers.IO) {
                                     val tmp = File(context.cacheDir, "easysu_edit.tmp")
@@ -498,12 +532,20 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                             onClick = {
                                 val clip = clipboard ?: return@IconButton
                                 clipboard = null
+                                val destName = File(clip.path).name
                                 val dest = if (currentPath.endsWith("/")) {
-                                    currentPath + File(clip.path).name
+                                    currentPath + destName
                                 } else {
-                                    "$currentPath/${File(clip.path).name}"
+                                    "$currentPath/$destName"
                                 }
-                                runOp(
+                                when {
+                                    dest == clip.path ->
+                                        error = "already exists: $destName"
+                                    dest.startsWith(clip.path.trimEnd('/') + "/") ->
+                                        error = "cannot copy a folder into itself"
+                                    entries.any { it.name == destName } ->
+                                        error = "already exists: $destName"
+                                    else -> runOp(
                                     when (clip.mode) {
                                         ClipboardMode.COPY ->
                                             "cp -r -- ${EasySuShell.quote(clip.path)} " +
@@ -511,8 +553,9 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                                         ClipboardMode.MOVE ->
                                             "mv -- ${EasySuShell.quote(clip.path)} " +
                                                 EasySuShell.quote(dest)
-                                    },
-                                )
+                                        },
+                                    )
+                                }
                             },
                         ) {
                             Icon(
@@ -581,8 +624,8 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
                                     entry.name.endsWith(".sh", ignoreCase = true) ->
                                         scriptEntry = entry
                                     entry.name.substringAfterLast('.', "")
-                                        .lowercase() in TEXT_EXTENSIONS ->
-                                        openEditor(entry.path)
+                                        .lowercase(Locale.ROOT) in TEXT_EXTENSIONS ->
+                                        openEditor(entry.path, entry.size)
                                     else -> infoEntry = entry
                                 }
                             },
