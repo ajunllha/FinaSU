@@ -1,0 +1,301 @@
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/media/MusicConfig.kt b/manager/app/src/main/java/me/weishu/kernelsu/media/MusicConfig.kt
+index 418f21c..988c886 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/media/MusicConfig.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/media/MusicConfig.kt
+@@ -65,9 +65,9 @@ object MusicConfig {
+ 
+     fun load(context: Context) {
+         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+-        isMusicEnabled = prefs.getBoolean(KEY_MUSIC_ENABLED, false)
++        isMusicEnabled = prefs.getBoolean(KEY_MUSIC_ENABLED, true)
+         musicFilename = prefs.getString(KEY_MUSIC_FILENAME, null)
+-        isAutoPlayEnabled = prefs.getBoolean(KEY_AUTO_PLAY, false)
++        isAutoPlayEnabled = prefs.getBoolean(KEY_AUTO_PLAY, true)
+         isLoopingEnabled = prefs.getBoolean(KEY_LOOPING_ENABLED, false)
+         volume = prefs.getFloat(KEY_VOLUME, 1.0f).coerceIn(0f, 1f)
+         
+@@ -75,7 +75,6 @@ object MusicConfig {
+         if (isMusicEnabled && musicFilename != null) {
+             val file = File(getMusicDir(context), musicFilename!!)
+             if (!file.exists()) {
+-                isMusicEnabled = false
+                 musicFilename = null
+                 save(context)
+             }
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/media/MusicManager.kt b/manager/app/src/main/java/me/weishu/kernelsu/media/MusicManager.kt
+index 80f5243..7eadd61 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/media/MusicManager.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/media/MusicManager.kt
+@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.launch
++import java.io.File
+ 
+ /** Main-process, foreground-only player. All player operations run on the main thread. */
+ object MusicManager : DefaultLifecycleObserver {
+@@ -26,6 +27,7 @@ object MusicManager : DefaultLifecycleObserver {
+     private var requested = false
+     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+     private var progressJob: Job? = null
++    private var builtinIndex = 0
+     private val playingState = MutableStateFlow(false)
+     private val positionState = MutableStateFlow(0)
+     private val durationState = MutableStateFlow(0)
+@@ -51,15 +53,44 @@ object MusicManager : DefaultLifecycleObserver {
+         if (player == null) prepare() else if (prepared && foreground) start()
+     }
+ 
++    /** Embedded tracks (assets/music), 颜色 first then 命运, copied out for MediaPlayer. */
++    private fun builtinFiles(): List<File> {
++        val context = me.weishu.kernelsu.ksuApp
++        val names = runCatching {
++            context.assets.list("music")?.filter { it.endsWith(".mp3", ignoreCase = true) }
++        }.getOrNull().orEmpty()
++        val order = listOf("yanse.mp3", "mingyun.mp3", "lost.mp3")
++        val dir = File(context.filesDir, "builtin_music").apply { mkdirs() }
++        return names.sortedBy { order.indexOf(it.lowercase()).let { i -> if (i < 0) order.size else i } }
++            .mapNotNull { name ->
++                runCatching {
++                    val dest = File(dir, name)
++                    if (!dest.exists() || dest.length() == 0L) {
++                        val tmp = File(dir, "$name.tmp")
++                        context.assets.open("music/$name").use { input ->
++                            tmp.outputStream().use { input.copyTo(it) }
++                        }
++                        if (tmp.length() == 0L || !tmp.renameTo(dest)) {
++                            tmp.delete()
++                            error("builtin copy failed")
++                        }
++                    }
++                    dest
++                }.getOrNull()
++            }
++    }
++
+     private fun prepare() {
+         if (!initialized) return
+-        val file = MusicConfig.getMusicFile(me.weishu.kernelsu.ksuApp) ?: return
++        val custom = MusicConfig.getMusicFile(me.weishu.kernelsu.ksuApp)
++        val builtin = if (custom == null) builtinFiles() else emptyList()
++        val file = custom ?: builtin.getOrNull(builtinIndex % builtin.size.coerceAtLeast(1)) ?: return
+         val current = MediaPlayer()
+         player = current
+         runCatching {
+             current.setDataSource(file.path)
+             current.setVolume(MusicConfig.volume, MusicConfig.volume)
+-            current.isLooping = MusicConfig.isLoopingEnabled
++            current.isLooping = custom != null && MusicConfig.isLoopingEnabled
+             current.setOnPreparedListener {
+                 if (player === it) {
+                     prepared = true
+@@ -69,10 +100,20 @@ object MusicManager : DefaultLifecycleObserver {
+             }
+             current.setOnCompletionListener {
+                 if (!it.isLooping) {
+-                    requested = false
++                    progressJob?.cancel()
+                     playingState.value = false
+                     positionState.value = 0
+-                    progressJob?.cancel()
++                    if (custom == null && requested && foreground && MusicConfig.isMusicEnabled) {
++                        // Advance the embedded playlist (颜色 -> 命运 -> ...).
++                        builtinIndex++
++                        val old = player
++                        player = null
++                        prepared = false
++                        runCatching { old?.release() }
++                        prepare()
++                    } else {
++                        requested = false
++                    }
+                 }
+             }
+             current.setOnErrorListener { _, _, _ -> fail(); true }
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt
+index 57ca793..7ec103f 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt
+@@ -151,7 +151,12 @@ fun Modifier.easySuGradientBorder(shape: RoundedCornerShape): Modifier =
+  * soft shadow. Apply to a transparent Surface/AppCard.
+  */
+ @Composable
+-fun Modifier.easySuSeaCard(resId: Int, shape: RoundedCornerShape): Modifier =
++fun Modifier.easySuSeaCard(
++    resId: Int,
++    shape: RoundedCornerShape,
++    scrimTop: Float = 0.10f,
++    scrimBottom: Float = 0.42f,
++): Modifier =
+     this
+         .shadow(
+             16.dp, shape, clip = false,
+@@ -163,8 +168,8 @@ fun Modifier.easySuSeaCard(resId: Int, shape: RoundedCornerShape): Modifier =
+         .background(
+             Brush.verticalGradient(
+                 listOf(
+-                    Color(0xFF04102E).copy(alpha = 0.35f),
+-                    Color(0xFF04102E).copy(alpha = 0.68f),
++                    Color(0xFF04102E).copy(alpha = scrimTop),
++                    Color(0xFF04102E).copy(alpha = scrimBottom),
+                 )
+             )
+         )
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeCountCards.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeCountCards.kt
+index d1c3557..af9c36c 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeCountCards.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeCountCards.kt
+@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.font.FontWeight
+@@ -160,7 +161,7 @@ private fun CountCardCoui(
+                 Text(
+                     text = label,
+                     style = FolkType.Summary.copy(fontWeight = FontWeight.Medium),
+-                    color = supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
++                    color = Color.White.copy(alpha = 0.88f),
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis,
+                 )
+@@ -172,7 +173,7 @@ private fun CountCardCoui(
+                         lineHeight = 32.sp,
+                         fontWeight = FontWeight.SemiBold,
+                     ),
+-                    color = MaterialTheme.colorScheme.onSurface,
++                    color = Color.White,
+                 )
+             }
+         }
+@@ -198,18 +199,12 @@ internal fun CountCard(
+         CountCardEmphasis.Label -> FolkType.Summary
+         CountCardEmphasis.Value -> FolkType.Caption
+     }
+-    val labelColor = when (emphasis) {
+-        CountCardEmphasis.Label -> MaterialTheme.colorScheme.onSurface
+-        CountCardEmphasis.Value -> supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+-    }
++    val labelColor = Color.White.copy(alpha = 0.88f)
+     val valueStyle = when (emphasis) {
+         CountCardEmphasis.Label -> FolkType.Numeral
+         CountCardEmphasis.Value -> FolkType.Title
+     }
+-    val valueColor = when (emphasis) {
+-        CountCardEmphasis.Label -> supportingColor ?: MaterialTheme.colorScheme.outline
+-        CountCardEmphasis.Value -> MaterialTheme.colorScheme.onSurface
+-    }
++    val valueColor = Color.White
+ 
+     HomeCard(modifier = modifier, onClick = onClick.takeIf { available }) {
+         Box(
+@@ -223,7 +218,7 @@ internal fun CountCard(
+                     imageVector = icon,
+                     contentDescription = null,
+                     modifier = Modifier.size(CountCardDefaults.IconSize),
+-                    tint = supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant
++                    tint = Color.White.copy(alpha = 0.88f)
+                 )
+                 Spacer(Modifier.width(CountCardDefaults.IconTextSpacing))
+                 Column {
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt
+index a1b3fd9..f85dd34 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt
+@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
+ import me.weishu.kernelsu.ui.util.useFullFeaturedLayout
+ import me.weishu.kernelsu.R
+ import me.weishu.kernelsu.ui.component.SurfaceOptionsDialog
++import me.weishu.kernelsu.ui.component.easySuSeaCard
+ import me.weishu.kernelsu.ui.component.material.LocalWallpaperSupportingColor
+ import me.weishu.kernelsu.ui.theme.FolkType
+ import me.weishu.kernelsu.ui.theme.FolkShape
+@@ -79,7 +80,7 @@ import me.weishu.kernelsu.wallpaper.surface.SurfaceRegistry
+ import me.weishu.kernelsu.wallpaper.surface.SurfaceFlag
+ 
+ /** The gap between the tiles of the two-column grid. */
+-private val GridTileSpacing = 12.dp
++private val GridTileSpacing = 16.dp
+ 
+ /**
+  * The two-column grid: a hero status card on the left with the two count cards stacked on the
+@@ -139,7 +140,7 @@ private fun GridHomeTiles(
+                 .fillMaxHeight(),
+             pairSpacing = GridTileSpacing,
+             // Keep enough room for the label and value in each tile.
+-            contentPadding = PaddingValues(18.dp),
++            contentPadding = PaddingValues(16.dp),
+             emphasis = CountCardEmphasis.Value,
+             available = countsAvailable,
+         )
+@@ -232,11 +233,21 @@ private fun GridStatusCard(
+ 
+     var showWorkCardOptions by remember { mutableStateOf(false) }
+ 
++    val seaCard = backgroundUri == null
+     HomeCard(
+-        modifier = modifier,
+-        containerColor = containerColor,
+-        contentColor = contentColor,
+-        wallpaperRole = workCardStyle.wallpaperRole,
++        modifier = if (seaCard) {
++            modifier.easySuSeaCard(
++                R.drawable.easysu_card_sea_1,
++                RoundedCornerShape(if (isCouiHomeSkin()) 24.dp else 20.dp),
++                scrimTop = 0.38f,
++                scrimBottom = 0.72f,
++            )
++        } else {
++            modifier
++        },
++        containerColor = if (seaCard) Color.Transparent else containerColor,
++        contentColor = if (seaCard) Color.White else contentColor,
++        wallpaperRole = if (seaCard) null else workCardStyle.wallpaperRole,
+         interactionSource = interactionSource,
+         onClick = {
+             if (backgroundUri != null) petCount++
+@@ -272,6 +283,7 @@ private fun GridStatusCard(
+             if (isCouiHomeSkin()) {
+                 val titleColor = LocalContentColor.current
+                 val summaryColor = when {
++                    seaCard -> Color.White.copy(alpha = 0.88f)
+                     backgroundUri != null -> titleColor.copy(alpha = 0.7f)
+                     workCardStyle.wallpaperRole != null -> LocalWallpaperSupportingColor.current ?: titleColor
+                     else -> titleColor.copy(alpha = 0.75f).compositeOver(containerColor).let {
+@@ -279,6 +291,7 @@ private fun GridStatusCard(
+                     }
+                 }
+                 val watermarkTint = when {
++                    seaCard -> Color.White.copy(alpha = 0.32f)
+                     backgroundUri != null -> titleColor.copy(alpha = 0.5f)
+                     ksuActive && hookFailed && workCardStyle.wallpaperRole != null ->
+                         MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeMaterial.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeMaterial.kt
+index e89cc3f..8ca5386 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeMaterial.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeMaterial.kt
+@@ -156,7 +156,7 @@ internal fun HomeBody(
+         }
+         Spacer(
+             Modifier.height(
+-                bottomInnerPadding + if (!useFullFeaturedLayout())
++                bottomInnerPadding + 96.dp + if (!useFullFeaturedLayout())
+                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+             )
+         )
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
+index e3acf17..5730c90 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
+@@ -141,6 +141,8 @@ fun MusicPage(bottomPadding: Dp) {
+ 
+     fun playAt(index: Int) {
+         if (index !in tracks.indices) return
++        // Manual playback takes over from the auto-playing embedded tracks.
++        me.weishu.kernelsu.media.MusicManager.pause()
+         val track = tracks[index]
+         runCatching {
+             player.reset()
