@@ -1,0 +1,12 @@
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt
+index f85dd34..a083823 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomeGridLayout.kt
+@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.interaction.PressInteraction
+ import androidx.compose.foundation.interaction.collectIsPressedAsState
