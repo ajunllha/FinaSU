@@ -385,7 +385,7 @@ object WallpaperConfig {
 
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        enabled = prefs.getBoolean(KEY_ENABLED, false)
+        enabled = false // StarSU: upstream wallpaper appearance removed
         uri = prefs.getString(KEY_URI, null)
         opacity = prefs.getFloat(KEY_OPACITY, DEFAULT_OPACITY)
         blur = prefs.getFloat(KEY_BLUR, 0f)
@@ -395,8 +395,8 @@ object WallpaperConfig {
         nightDim = prefs.getFloat(KEY_NIGHT_DIM, DEFAULT_NIGHT_DIM)
         derivedSeed = prefs.getInt(KEY_SEED, 0)
         derivedLuminance = prefs.getFloat(KEY_LUMINANCE, -1f)
-        useWallpaperColor = prefs.getBoolean(KEY_USE_COLOR, false)
-        multiBackgroundEnabled = prefs.getBoolean(KEY_MULTI_BACKGROUND_ENABLED, false)
+        useWallpaperColor = false // StarSU: upstream wallpaper appearance removed
+        multiBackgroundEnabled = false // StarSU: upstream wallpaper appearance removed
         homeBackgroundUri = prefs.getString(KEY_HOME_BACKGROUND_URI, null)
         pluginBackgroundUri = prefs.getString(KEY_PLUGIN_BACKGROUND_URI, null)
         superuserBackgroundUri = prefs.getString(KEY_SUPERUSER_BACKGROUND_URI, null)

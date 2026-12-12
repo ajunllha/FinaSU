@@ -1130,6 +1130,7 @@ Modified: %3$s</string>
     <string name="music_empty">No local music found.</string>
     <string name="music_unknown_artist">Unknown artist</string>
     <string name="music_import">Import</string>
+    <string name="music_builtin">Built-in</string>
     <string name="music_imported">Imported</string>
     <string name="music_import_done">Imported %d track(s)</string>
     <string name="music_import_failed">Import failed</string>

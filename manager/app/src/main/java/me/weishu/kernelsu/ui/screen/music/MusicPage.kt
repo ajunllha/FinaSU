@@ -74,6 +74,7 @@ data class MusicTrack(
     val durationMs: Long,
     val uri: Uri,
     val imported: Boolean = false,
+    val builtin: Boolean = false,
 )
 
 private fun musicPermission(): String =
@@ -121,7 +122,7 @@ fun MusicPage(bottomPadding: Dp) {
     }
     LaunchedEffect(hasPermission, refreshKey) {
         tracks = withContext(Dispatchers.IO) {
-            queryImportedTracks(context) +
+            queryBuiltinTracks(context) + queryImportedTracks(context) +
                 if (hasPermission) queryTracks(context) else emptyList()
         }
         loaded = true
@@ -231,7 +232,9 @@ fun MusicPage(bottomPadding: Dp) {
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 )
                                 Text(
-                                    if (track.imported) {
+                                    if (track.builtin) {
+                                        stringResource(R.string.music_builtin)
+                                    } else if (track.imported) {
                                         stringResource(R.string.music_imported)
                                     } else {
                                         track.artist.ifBlank {
@@ -429,6 +432,50 @@ private fun queryImportedTracks(context: android.content.Context): List<MusicTra
             uri = Uri.fromFile(file),
             imported = true,
         )
+    }
+}
+
+
+/** Tracks embedded in assets/music, copied to filesDir on first use so MediaPlayer can play them. */
+private fun queryBuiltinTracks(context: android.content.Context): List<MusicTrack> {
+    val names = runCatching {
+        context.assets.list("music")?.filter { it.endsWith(".mp3", ignoreCase = true) } ?: emptyList()
+    }.getOrDefault(emptyList())
+    if (names.isEmpty()) return emptyList()
+    val dir = File(context.filesDir, "builtin_music").apply { mkdirs() }
+    val meta = mapOf(
+        "yanse" to ("\u989c\u8272" to "Gareth.T"),
+        "mingyun" to ("\u547d\u8fd0" to "\u5bb6\u5bb6"),
+        "lost" to ("Lost" to ""),
+    )
+    return names.sorted().mapNotNull { name ->
+        runCatching {
+            val dest = File(dir, name)
+            if (!dest.exists() || dest.length() == 0L) {
+                context.assets.open("music/$name").use { input ->
+                    dest.outputStream().use { input.copyTo(it) }
+                }
+            }
+            var duration = 0L
+            runCatching {
+                val retriever = android.media.MediaMetadataRetriever()
+                retriever.setDataSource(dest.absolutePath)
+                duration = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+                retriever.release()
+            }
+            val key = name.substringBeforeLast('.').lowercase()
+            val (title, artist) = meta[key] ?: (name.substringBeforeLast('.') to "")
+            MusicTrack(
+                id = -("builtin:$name").hashCode().toLong(),
+                title = title,
+                artist = artist,
+                durationMs = duration,
+                uri = Uri.fromFile(dest),
+                builtin = true,
+            )
+        }.getOrNull()
     }
 }
 

@@ -1125,6 +1125,7 @@
     <string name="music_empty">没有找到本地音乐。</string>
     <string name="music_unknown_artist">未知歌手</string>
     <string name="music_import">导入音乐</string>
+    <string name="music_builtin">内置</string>
     <string name="music_imported">已导入</string>
     <string name="music_import_done">已导入 %d 首</string>
     <string name="music_import_failed">导入失败</string>

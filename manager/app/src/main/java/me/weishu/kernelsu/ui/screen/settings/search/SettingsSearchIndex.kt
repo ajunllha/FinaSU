@@ -9,25 +9,20 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Rule
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
-import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Adb
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -44,13 +39,11 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Wallpaper
@@ -59,23 +52,17 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BlurCircular
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BorderOuter
 import androidx.compose.material.icons.rounded.Brightness7
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FlashOn
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.RoundedCorner
-import androidx.compose.material.icons.automirrored.rounded.LabelOff
-import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwipeLeft
 import androidx.compose.material.icons.rounded.SwipeUp
 import androidx.compose.material.icons.rounded.TextFields
@@ -86,11 +73,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import me.weishu.kernelsu.R
-import me.weishu.kernelsu.data.model.HomeLayoutStyle
-import me.weishu.kernelsu.data.model.SupportLinksStyle
 import me.weishu.kernelsu.data.model.UiSkin
 import me.weishu.kernelsu.data.security.SecurityTarget
-import me.weishu.kernelsu.media.VisualMediaConfig
 import me.weishu.kernelsu.modulebanner.ModuleBannerConfig
 import me.weishu.kernelsu.ui.component.settings.SettingsCategory
 import me.weishu.kernelsu.ui.navigation3.Route
@@ -262,258 +246,6 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
             icon = Icons.Filled.Translate,
             route = Route.Language,
             aliases = listOf("language", "locale", "english", "chinese"),
-        )
-    )
-
-    // Appearance
-    add(
-        SettingsCategory.APPEARANCE.page(
-            id = "appearance.theme",
-            titleRes = R.string.settings_theme,
-            summaryRes = R.string.settings_theme_summary,
-            icon = Icons.Filled.Palette,
-            route = Route.ColorPalette,
-            aliases = listOf("color", "colour", "palette", "monet", "dynamic color", "amoled", "dark"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.page(
-            id = "appearance.wallpaper",
-            titleRes = R.string.wallpaper_title,
-            summaryRes = R.string.settings_wallpaper_summary,
-            icon = Icons.Filled.Wallpaper,
-            route = Route.Wallpaper,
-            aliases = listOf("wallpaper", "background", "video"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.font",
-            titleRes = R.string.font_title,
-            summaryRes = R.string.settings_font_summary,
-            icon = Icons.Filled.FontDownload,
-            aliases = listOf("font", "typeface", "typography"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.page(
-            id = "appearance.theme_store",
-            titleRes = R.string.theme_store_title,
-            summaryRes = R.string.theme_store_subtitle,
-            icon = Icons.Filled.ShoppingBag,
-            route = Route.ThemeStore,
-            aliases = listOf("theme", "store", "fpt", "import"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.theme_store_mode",
-            titleRes = R.string.settings_theme_store_mode,
-            summaryRes = R.string.settings_theme_store_mode_summary,
-            icon = Icons.Filled.Language,
-            aliases = listOf("browser", "compatibility", "compat", "webview"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.launcher_icon",
-            titleRes = R.string.settings_launcher_icon,
-            icon = Icons.Filled.Apps,
-            aliases = listOf("launcher", "icon", "logo"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.home_layout",
-            titleRes = R.string.settings_home_layout,
-            summaryRes = R.string.settings_home_layout_summary,
-            icon = Icons.Filled.GridView,
-            aliases = listOf("home", "layout", "grid", "dashboard", "circle", "focus"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.stats_top_layout",
-            titleRes = R.string.settings_stats_top_layout,
-            icon = Icons.Rounded.SpaceDashboard,
-            aliases = listOf("stats", "top", "layout", "list", "grid"),
-            available = { it.homeLayoutStyle == HomeLayoutStyle.STATS },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.hide_status_tag",
-            titleRes = R.string.settings_home_hide_status_tag,
-            summaryRes = R.string.settings_home_hide_status_tag_summary,
-            icon = Icons.AutoMirrored.Rounded.LabelOff,
-            aliases = listOf("status", "tag", "badge", "mode", "hide"),
-            available = {
-                it.homeLayoutStyle == HomeLayoutStyle.CIRCLE ||
-                    (it.homeLayoutStyle == HomeLayoutStyle.STATS &&
-                        it.statsTopLayout != "grid")
-            },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.home_badge",
-            titleRes = R.string.settings_home_badge,
-            summaryRes = R.string.settings_home_badge_summary,
-            icon = Icons.AutoMirrored.Filled.Label,
-            aliases = listOf("badge", "custom", "OKI", "GKI", "LKM", "Built-In"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.layout_variant",
-            titleRes = R.string.settings_layout_variant,
-            summaryRes = R.string.settings_layout_variant_summary,
-            icon = Icons.Rounded.SpaceDashboard,
-            aliases = listOf("m3e", "expressive", "large title", "material 3", "traditional", "classic"),
-            available = { it.uiSkin != UiSkin.COUI },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.support_links",
-            titleRes = R.string.settings_support_links,
-            summaryRes = R.string.settings_support_links_summary,
-            icon = Icons.Filled.Info,
-            aliases = listOf("support", "links", "card"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.support_links_title",
-            titleRes = R.string.settings_support_links_custom_title,
-            summaryRes = R.string.settings_support_links_custom_title_summary,
-            icon = Icons.Rounded.TextFields,
-            aliases = listOf("support", "title", "custom"),
-            available = { it.supportLinksStyle == SupportLinksStyle.CUSTOM },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.support_links_subtitle",
-            titleRes = R.string.settings_support_links_custom_subtitle,
-            summaryRes = R.string.settings_support_links_custom_subtitle_summary,
-            icon = Icons.AutoMirrored.Rounded.Notes,
-            aliases = listOf("support", "subtitle", "custom"),
-            available = { it.supportLinksStyle == SupportLinksStyle.CUSTOM },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.support_links_url",
-            titleRes = R.string.settings_support_links_custom_url,
-            summaryRes = R.string.settings_support_links_custom_url_summary,
-            icon = Icons.Rounded.Link,
-            aliases = listOf("support", "url", "link", "custom"),
-            available = { it.supportLinksStyle == SupportLinksStyle.CUSTOM },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.title_text",
-            titleRes = R.string.settings_home_title,
-            summaryRes = R.string.settings_home_title_summary,
-            icon = Icons.Rounded.TextFields,
-            aliases = listOf("title", "text", "name", "header"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.title_image",
-            titleRes = R.string.media_title_image,
-            summaryRes = R.string.media_title_image_summary,
-            icon = Icons.Rounded.Image,
-            aliases = listOf("title", "image", "header", "photo"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.title_offset",
-            titleRes = R.string.media_title_offset,
-            icon = Icons.Rounded.SwapHoriz,
-            aliases = listOf("title", "offset", "position"),
-            available = { VisualMediaConfig.titleEnabled },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.hide_home_fingerprint",
-            titleRes = R.string.settings_hide_home_fingerprint,
-            summaryRes = R.string.settings_hide_home_fingerprint_summary,
-            icon = Icons.Filled.Fingerprint,
-            aliases = listOf("home", "fingerprint", "hide", "card"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.hide_home_zygisk",
-            titleRes = R.string.settings_hide_home_zygisk,
-            summaryRes = R.string.settings_hide_home_zygisk_summary,
-            icon = Icons.Filled.Vaccines,
-            aliases = listOf("home", "zygisk", "hide", "card"),
-            available = { it.folkZygiskStatus?.providesImplementation() == true },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.hide_home_susfs",
-            titleRes = R.string.settings_hide_home_susfs,
-            summaryRes = R.string.settings_hide_home_susfs_summary,
-            icon = Icons.Rounded.VisibilityOff,
-            aliases = listOf("home", "susfs", "hide", "card"),
-            available = { it.susfsDetected },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.hide_home_mount",
-            titleRes = R.string.settings_hide_home_mount,
-            summaryRes = R.string.settings_hide_home_mount_summary,
-            icon = Icons.Filled.Layers,
-            aliases = listOf("home", "mount", "metamodule", "vfs", "hide", "card"),
-            available = { it.folkMountStatus != null && !it.folkMountReadError },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.hide_home_kernel_full_version",
-            titleRes = R.string.settings_hide_home_kernel_full_version,
-            summaryRes = R.string.settings_hide_home_kernel_full_version_summary,
-            icon = Icons.Filled.DeveloperBoard,
-            aliases = listOf("home", "kernel", "build", "version", "full", "hide", "card"),
-            available = { it.kernelFullVersionAvailable },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.hide_home_hook_type",
-            titleRes = R.string.settings_hide_home_hook_type,
-            summaryRes = R.string.settings_hide_home_hook_type_summary,
-            icon = Icons.Filled.Tune,
-            aliases = listOf("home", "hook", "type", "hide", "card"),
-            available = { it.hookTypeAvailable },
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.page_scale",
-            titleRes = R.string.settings_page_scale,
-            summaryRes = R.string.settings_page_scale_summary,
-            icon = Icons.Rounded.AspectRatio,
-            aliases = listOf("scale", "density", "size", "zoom"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.module_description_lines",
-            titleRes = R.string.settings_module_description_max_lines,
-            summaryRes = R.string.settings_module_description_max_lines_summary,
-            icon = Icons.Rounded.Description,
-            aliases = listOf("module", "description", "lines", "collapse"),
         )
     )
 
@@ -1226,14 +958,6 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
     )
 
     // The rows the hub itself owns.
-    add(
-        hubRow(
-            id = "hub.wallpaper_gallery",
-            titleRes = R.string.settings_wallpaper_gallery,
-            icon = Icons.Filled.Collections,
-            target = SettingsSearchTarget.Page(Route.WallpaperGallery),
-            aliases = listOf("wallpaper", "gallery", "photo"),
-        )
     )
     add(
         hubRow(

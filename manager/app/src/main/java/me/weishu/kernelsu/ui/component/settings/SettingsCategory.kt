@@ -3,7 +3,6 @@ package me.weishu.kernelsu.ui.component.settings
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.MusicNote
@@ -26,7 +25,6 @@ enum class SettingsCategory(
     val icon: ImageVector,
 ) {
     GENERAL("general", R.string.settings_category_general, Icons.Filled.Settings),
-    APPEARANCE("appearance", R.string.settings_category_appearance, Icons.Filled.Brush),
     BEHAVIOR("behavior", R.string.settings_category_behavior, Icons.Filled.TouchApp),
     FUNCTION("function", R.string.settings_category_function, Icons.Filled.Handyman),
     SECURITY("security", R.string.settings_category_security, Icons.Filled.Security),

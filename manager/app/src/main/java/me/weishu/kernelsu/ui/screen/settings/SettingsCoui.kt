@@ -17,11 +17,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,14 +148,6 @@ fun SettingPagerCoui(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
                 couiDividerStartIndent = settingsDividerStartIndent,
                 content = listOf(
-                    {
-                        SegmentedListItem(
-                            onClick = actions.onOpenGallery,
-                            headlineContent = { Text(stringResource(id = R.string.settings_wallpaper_gallery)) },
-                            leadingContent = { Icon(CouiIconMapping.photo, null) },
-                            trailingContent = { ManagerNextIcon() },
-                        )
-                    },
                     {
                         SegmentedListItem(
                             onClick = { uriHandler.openUri(BUG_FEEDBACK_URL) },
