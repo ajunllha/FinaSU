@@ -13,10 +13,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Tune
@@ -170,6 +172,8 @@ internal fun HomeFactRow(
 
 @Composable
 internal fun InfoCard(
+    superuserCount: Int = -1,
+    moduleEnabledCount: Int = -1,
     systemInfo: SystemInfo,
     kernelHook: KernelHookState? = null,
     modifier: Modifier = Modifier,
@@ -228,6 +232,20 @@ internal fun InfoCard(
                     icon = Icons.Filled.Fingerprint,
                     label = stringResource(R.string.home_fingerprint),
                     value = systemInfo.fingerprint,
+                )
+            }
+            if (superuserCount >= 0) {
+                InfoRow(
+                    icon = Icons.Filled.Shield,
+                    label = stringResource(R.string.superuser),
+                    value = superuserCount.toString(),
+                )
+            }
+            if (moduleEnabledCount >= 0) {
+                InfoRow(
+                    icon = Icons.Filled.Extension,
+                    label = stringResource(R.string.module),
+                    value = moduleEnabledCount.toString(),
                 )
             }
             InfoRow(
@@ -350,13 +368,13 @@ internal fun InfoRow(
                 Text(
                     text = label,
                     style = FolkType.Caption,
-                    color = supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f),
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = value,
                     style = FolkType.Title,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = androidx.compose.ui.graphics.Color.White,
                 )
             }
             if (trailingContent != null) {
@@ -374,15 +392,15 @@ internal fun InfoRow(
             imageVector = icon,
             contentDescription = label,
             modifier = Modifier.size(20.dp),
-            tint = supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+            tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f)
         )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, style = FolkType.Summary)
+            Text(text = label, style = FolkType.Summary, color = androidx.compose.ui.graphics.Color.White)
             Text(
                 text = value,
                 style = FolkType.Machine,
-                color = supportingColor ?: MaterialTheme.colorScheme.outline
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f)
             )
         }
         if (trailingContent != null) {

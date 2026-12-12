@@ -151,7 +151,13 @@ fun Modifier.easySuGradientBorder(shape: RoundedCornerShape): Modifier =
  * soft shadow. Apply to a transparent Surface/AppCard.
  */
 @Composable
-fun Modifier.easySuSeaCard(resId: Int, shape: RoundedCornerShape): Modifier =
+fun Modifier.easySuSeaCard(
+    resId: Int,
+    shape: RoundedCornerShape,
+    scrimTop: Float = 0.10f,
+    scrimBottom: Float = 0.42f,
+    photoAlpha: Float = 1f,
+): Modifier =
     this
         .shadow(
             16.dp, shape, clip = false,
@@ -159,12 +165,12 @@ fun Modifier.easySuSeaCard(resId: Int, shape: RoundedCornerShape): Modifier =
             spotColor = EasySuGlass.Violet.copy(alpha = 0.30f),
         )
         .clip(shape)
-        .paint(painterResource(resId), contentScale = ContentScale.Crop)
+        .paint(painterResource(resId), contentScale = ContentScale.Crop, alpha = photoAlpha)
         .background(
             Brush.verticalGradient(
                 listOf(
-                    Color(0xFF04102E).copy(alpha = 0.35f),
-                    Color(0xFF04102E).copy(alpha = 0.68f),
+                    Color(0xFF04102E).copy(alpha = scrimTop),
+                    Color(0xFF04102E).copy(alpha = scrimBottom),
                 )
             )
         )

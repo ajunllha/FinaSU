@@ -141,6 +141,8 @@ fun MusicPage(bottomPadding: Dp) {
 
     fun playAt(index: Int) {
         if (index !in tracks.indices) return
+        // Manual playback takes over from the auto-playing embedded tracks.
+        me.weishu.kernelsu.media.MusicManager.pause()
         val track = tracks[index]
         runCatching {
             player.reset()

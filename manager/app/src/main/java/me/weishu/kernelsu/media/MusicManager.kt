@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Main-process, foreground-only player. All player operations run on the main thread. */
 object MusicManager : DefaultLifecycleObserver {
@@ -26,6 +27,7 @@ object MusicManager : DefaultLifecycleObserver {
     private var requested = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressJob: Job? = null
+    private var builtinIndex = 0
     private val playingState = MutableStateFlow(false)
     private val positionState = MutableStateFlow(0)
     private val durationState = MutableStateFlow(0)
@@ -51,15 +53,44 @@ object MusicManager : DefaultLifecycleObserver {
         if (player == null) prepare() else if (prepared && foreground) start()
     }
 
+    /** Embedded tracks (assets/music), 颜色 first then 命运, copied out for MediaPlayer. */
+    private fun builtinFiles(): List<File> {
+        val context = me.weishu.kernelsu.ksuApp
+        val names = runCatching {
+            context.assets.list("music")?.filter { it.endsWith(".mp3", ignoreCase = true) }
+        }.getOrNull().orEmpty()
+        val order = listOf("yanse.mp3", "mingyun.mp3", "lost.mp3")
+        val dir = File(context.filesDir, "builtin_music").apply { mkdirs() }
+        return names.sortedBy { order.indexOf(it.lowercase()).let { i -> if (i < 0) order.size else i } }
+            .mapNotNull { name ->
+                runCatching {
+                    val dest = File(dir, name)
+                    if (!dest.exists() || dest.length() == 0L) {
+                        val tmp = File(dir, "$name.tmp")
+                        context.assets.open("music/$name").use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        }
+                        if (tmp.length() == 0L || !tmp.renameTo(dest)) {
+                            tmp.delete()
+                            error("builtin copy failed")
+                        }
+                    }
+                    dest
+                }.getOrNull()
+            }
+    }
+
     private fun prepare() {
         if (!initialized) return
-        val file = MusicConfig.getMusicFile(me.weishu.kernelsu.ksuApp) ?: return
+        val custom = MusicConfig.getMusicFile(me.weishu.kernelsu.ksuApp)
+        val builtin = if (custom == null) builtinFiles() else emptyList()
+        val file = custom ?: builtin.getOrNull(builtinIndex % builtin.size.coerceAtLeast(1)) ?: return
         val current = MediaPlayer()
         player = current
         runCatching {
             current.setDataSource(file.path)
             current.setVolume(MusicConfig.volume, MusicConfig.volume)
-            current.isLooping = MusicConfig.isLoopingEnabled
+            current.isLooping = custom != null && MusicConfig.isLoopingEnabled
             current.setOnPreparedListener {
                 if (player === it) {
                     prepared = true
@@ -69,10 +100,20 @@ object MusicManager : DefaultLifecycleObserver {
             }
             current.setOnCompletionListener {
                 if (!it.isLooping) {
-                    requested = false
+                    progressJob?.cancel()
                     playingState.value = false
                     positionState.value = 0
-                    progressJob?.cancel()
+                    if (custom == null && requested && foreground && MusicConfig.isMusicEnabled) {
+                        // Advance the embedded playlist (颜色 -> 命运 -> ...).
+                        builtinIndex++
+                        val old = player
+                        player = null
+                        prepared = false
+                        runCatching { old?.release() }
+                        prepare()
+                    } else {
+                        requested = false
+                    }
                 }
             }
             current.setOnErrorListener { _, _, _ -> fail(); true }

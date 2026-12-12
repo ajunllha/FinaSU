@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -160,7 +161,7 @@ private fun CountCardCoui(
                 Text(
                     text = label,
                     style = FolkType.Summary.copy(fontWeight = FontWeight.Medium),
-                    color = supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -172,7 +173,7 @@ private fun CountCardCoui(
                         lineHeight = 32.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = Color.White,
                 )
             }
         }
@@ -198,18 +199,12 @@ internal fun CountCard(
         CountCardEmphasis.Label -> FolkType.Summary
         CountCardEmphasis.Value -> FolkType.Caption
     }
-    val labelColor = when (emphasis) {
-        CountCardEmphasis.Label -> MaterialTheme.colorScheme.onSurface
-        CountCardEmphasis.Value -> supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val labelColor = Color.White.copy(alpha = 0.88f)
     val valueStyle = when (emphasis) {
         CountCardEmphasis.Label -> FolkType.Numeral
         CountCardEmphasis.Value -> FolkType.Title
     }
-    val valueColor = when (emphasis) {
-        CountCardEmphasis.Label -> supportingColor ?: MaterialTheme.colorScheme.outline
-        CountCardEmphasis.Value -> MaterialTheme.colorScheme.onSurface
-    }
+    val valueColor = Color.White
 
     HomeCard(modifier = modifier, onClick = onClick.takeIf { available }) {
         Box(
@@ -223,7 +218,7 @@ internal fun CountCard(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(CountCardDefaults.IconSize),
-                    tint = supportingColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = Color.White.copy(alpha = 0.88f)
                 )
                 Spacer(Modifier.width(CountCardDefaults.IconTextSpacing))
                 Column {

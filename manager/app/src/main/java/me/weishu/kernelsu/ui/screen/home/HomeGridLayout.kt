@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.ui.util.useFullFeaturedLayout
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.SurfaceOptionsDialog
+import me.weishu.kernelsu.ui.component.easySuSeaCard
 import me.weishu.kernelsu.ui.component.material.LocalWallpaperSupportingColor
 import me.weishu.kernelsu.ui.theme.FolkType
 import me.weishu.kernelsu.ui.theme.FolkShape
@@ -79,7 +80,7 @@ import me.weishu.kernelsu.wallpaper.surface.SurfaceRegistry
 import me.weishu.kernelsu.wallpaper.surface.SurfaceFlag
 
 /** The gap between the tiles of the two-column grid. */
-private val GridTileSpacing = 12.dp
+private val GridTileSpacing = 16.dp
 
 /**
  * The two-column grid: a hero status card on the left with the two count cards stacked on the
@@ -139,7 +140,7 @@ private fun GridHomeTiles(
                 .fillMaxHeight(),
             pairSpacing = GridTileSpacing,
             // Keep enough room for the label and value in each tile.
-            contentPadding = PaddingValues(18.dp),
+            contentPadding = PaddingValues(16.dp),
             emphasis = CountCardEmphasis.Value,
             available = countsAvailable,
         )
@@ -232,11 +233,21 @@ private fun GridStatusCard(
 
     var showWorkCardOptions by remember { mutableStateOf(false) }
 
+    val seaCard = backgroundUri == null
     HomeCard(
-        modifier = modifier,
-        containerColor = containerColor,
-        contentColor = contentColor,
-        wallpaperRole = workCardStyle.wallpaperRole,
+        modifier = if (seaCard) {
+            modifier.easySuSeaCard(
+                R.drawable.easysu_card_sea_1,
+                RoundedCornerShape(if (isCouiHomeSkin()) 24.dp else 20.dp),
+                scrimTop = 0.38f,
+                scrimBottom = 0.72f,
+            )
+        } else {
+            modifier
+        },
+        containerColor = if (seaCard) Color.Transparent else containerColor,
+        contentColor = if (seaCard) Color.White else contentColor,
+        wallpaperRole = if (seaCard) null else workCardStyle.wallpaperRole,
         interactionSource = interactionSource,
         onClick = {
             if (backgroundUri != null) petCount++
@@ -272,6 +283,7 @@ private fun GridStatusCard(
             if (isCouiHomeSkin()) {
                 val titleColor = LocalContentColor.current
                 val summaryColor = when {
+                    seaCard -> Color.White.copy(alpha = 0.88f)
                     backgroundUri != null -> titleColor.copy(alpha = 0.7f)
                     workCardStyle.wallpaperRole != null -> LocalWallpaperSupportingColor.current ?: titleColor
                     else -> titleColor.copy(alpha = 0.75f).compositeOver(containerColor).let {
@@ -279,6 +291,7 @@ private fun GridStatusCard(
                     }
                 }
                 val watermarkTint = when {
+                    seaCard -> Color.White.copy(alpha = 0.32f)
                     backgroundUri != null -> titleColor.copy(alpha = 0.5f)
                     ksuActive && hookFailed && workCardStyle.wallpaperRole != null ->
                         MaterialTheme.colorScheme.error.copy(alpha = 0.6f)

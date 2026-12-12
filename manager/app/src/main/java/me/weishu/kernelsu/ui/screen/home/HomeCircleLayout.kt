@@ -1,11 +1,11 @@
 package me.weishu.kernelsu.ui.screen.home
 
-import androidx.compose.foundation.layout.only
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import me.weishu.kernelsu.ui.util.useFullFeaturedLayout
 
+/**
+ * Old-style home: one horizontal status card on top, then the info list
+ * (rendered by HomeBody) with superuser / module counts as rows.
+ */
 @Composable
 internal fun CircleHomeContent(
     state: HomeUiState,
@@ -17,14 +17,4 @@ internal fun CircleHomeContent(
         state = state,
         actions = actions,
     )
-    // The counts only exist on a device where the kernel module is present.
-    if (useFullFeaturedLayout() && state.ksuVersion != null) {
-        CountCardPair(
-            superuserCount = superuserCount,
-            moduleEnabledCount = moduleEnabledCount,
-            onOpenSuperUser = actions.onOpenSuperUser,
-            onOpenModule = actions.onOpenModule,
-            layout = CountCardLayout.Horizontal,
-        )
-    }
 }

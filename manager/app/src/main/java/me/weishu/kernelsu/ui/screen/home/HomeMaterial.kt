@@ -101,7 +101,9 @@ internal fun HomeBody(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         HomeWarnings(state = state, actions = actions)
-        val layout = LocalHomeLayoutStyle.current
+        // StarSU home is fixed to the old-style horizontal status card +
+        // info list (kaer's pick), whatever layout token was stored.
+        val layout = HomeLayoutStyle.CIRCLE
         when (layout) {
             HomeLayoutStyle.GRID -> GridHomeContent(
                 state = state,
@@ -142,6 +144,8 @@ internal fun HomeBody(
         // The tile layouts place the facts card inside their own board.
         if (layout == HomeLayoutStyle.CIRCLE || layout == HomeLayoutStyle.GRID) {
             InfoCard(
+                superuserCount = superuserCount,
+                moduleEnabledCount = moduleEnabledCount,
                 systemInfo = state.systemInfo,
                 kernelHook = state.kernelHook.takeIf { state.ksuVersion != null },
                 susfs = state.susfs,
@@ -156,7 +160,7 @@ internal fun HomeBody(
         }
         Spacer(
             Modifier.height(
-                bottomInnerPadding + if (!useFullFeaturedLayout())
+                bottomInnerPadding + 96.dp + if (!useFullFeaturedLayout())
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
             )
         )

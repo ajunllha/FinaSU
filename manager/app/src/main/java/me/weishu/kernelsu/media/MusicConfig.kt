@@ -65,9 +65,9 @@ object MusicConfig {
 
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        isMusicEnabled = prefs.getBoolean(KEY_MUSIC_ENABLED, false)
+        isMusicEnabled = prefs.getBoolean(KEY_MUSIC_ENABLED, true)
         musicFilename = prefs.getString(KEY_MUSIC_FILENAME, null)
-        isAutoPlayEnabled = prefs.getBoolean(KEY_AUTO_PLAY, false)
+        isAutoPlayEnabled = prefs.getBoolean(KEY_AUTO_PLAY, true)
         isLoopingEnabled = prefs.getBoolean(KEY_LOOPING_ENABLED, false)
         volume = prefs.getFloat(KEY_VOLUME, 1.0f).coerceIn(0f, 1f)
         
@@ -75,7 +75,6 @@ object MusicConfig {
         if (isMusicEnabled && musicFilename != null) {
             val file = File(getMusicDir(context), musicFilename!!)
             if (!file.exists()) {
-                isMusicEnabled = false
                 musicFilename = null
                 save(context)
             }

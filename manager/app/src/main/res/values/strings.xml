@@ -1115,13 +1115,20 @@ Modified: %3$s</string>
     <string name="file_rename">Rename</string>
     <string name="file_save">Save</string>
     <string name="run_script">Run script</string>
-    <string name="run_script_confirm">Run this script with root shell?
-
-%1$s</string>
-    <string name="terminal_clear">Clear</string>
-    <string name="terminal_input_hint">Type a command</string>
     <string name="terminal_no_root">Root not available, using plain shell</string>
-    <string name="terminal_restart">Restart session</string>
+    <string name="script_current">Current script</string>
+    <string name="script_onekey">Run now</string>
+    <string name="script_saved">Saved scripts</string>
+    <string name="script_add">Add</string>
+    <string name="script_empty">No saved scripts yet. Tap Add to save one.</string>
+    <string name="script_running">Running…</string>
+    <string name="script_done">Done (exit %1$d)</string>
+    <string name="script_stopped">Stopped</string>
+    <string name="script_stop">Stop</string>
+    <string name="script_rerun">Run again</string>
+    <string name="script_delete">Delete script</string>
+    <string name="script_added">Saved %1$s</string>
+    <string name="script_add_failed">Failed to save script</string>
     <string name="cancel">Cancel</string>
     <string name="ok">OK</string>
     <string name="music">Music</string>

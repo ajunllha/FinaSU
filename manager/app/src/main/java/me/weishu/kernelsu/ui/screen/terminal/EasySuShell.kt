@@ -159,4 +159,34 @@ object EasySuShell {
             runProcess(listOf("sh", "-c", command))
         }.getOrDefault(-1 to "exec failed")
     }
+
+    /**
+     * Start [command] as a streaming process (merged stdout/stderr) so the
+     * caller can show output live and stop it. Root when available, else
+     * plain sh. The ksud channel is only used when the probe proved it.
+     */
+    fun startCommand(context: Context, command: String): Process {
+        if (isRoot(context)) {
+            if (rootViaKsud) {
+                ksudPath(context)?.let { ksud ->
+                    val process = ProcessBuilder(listOf(ksud, "debug", "su"))
+                        .redirectErrorStream(true).start()
+                    runCatching {
+                        process.outputStream.bufferedWriter().use { writer ->
+                            writer.write(command)
+                            writer.newLine()
+                            writer.write("exit")
+                            writer.newLine()
+                            writer.flush()
+                        }
+                    }
+                    return process
+                }
+            }
+            return ProcessBuilder(listOf("su", "-c", command))
+                .redirectErrorStream(true).start()
+        }
+        return ProcessBuilder(listOf("sh", "-c", command))
+            .redirectErrorStream(true).start()
+    }
 }

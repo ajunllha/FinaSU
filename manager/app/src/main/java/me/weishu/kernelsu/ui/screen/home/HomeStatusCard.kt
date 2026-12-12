@@ -178,6 +178,7 @@ internal fun StatusCard(
         modifier = modifier.fillMaxWidth().easySuSeaCard(
             R.drawable.easysu_card_sea_1,
             androidx.compose.foundation.shape.RoundedCornerShape(if (isCouiHomeSkin()) 24.dp else 20.dp),
+            photoAlpha = 0.88f,
         ),
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = androidx.compose.ui.graphics.Color.White,
@@ -229,8 +230,7 @@ internal fun StatusCard(
                         text = statusSummary,
                         modifier = Modifier.weight(1f, fill = false),
                         style = FolkType.Summary,
-                        color = LocalWallpaperSupportingColor.current
-                            ?: MaterialTheme.colorScheme.onSurfaceVariant
+                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
                     )
                     if (state.showCustomLkmBadge) {
                         Spacer(Modifier.width(8.dp))

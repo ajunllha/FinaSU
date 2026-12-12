@@ -1110,13 +1110,20 @@
     <string name="file_rename">重命名</string>
     <string name="file_save">保存</string>
     <string name="run_script">执行脚本</string>
-    <string name="run_script_confirm">用 Root Shell 执行这个脚本？
-
-%1$s</string>
-    <string name="terminal_clear">清屏</string>
-    <string name="terminal_input_hint">输入命令</string>
     <string name="terminal_no_root">未获得 Root，当前为普通 Shell</string>
-    <string name="terminal_restart">重启会话</string>
+    <string name="script_current">当前脚本</string>
+    <string name="script_onekey">一键执行</string>
+    <string name="script_saved">已保存脚本</string>
+    <string name="script_add">添加</string>
+    <string name="script_empty">还没有保存的脚本，点添加保存。</string>
+    <string name="script_running">运行中…</string>
+    <string name="script_done">已完成（退出码 %1$d）</string>
+    <string name="script_stopped">已停止</string>
+    <string name="script_stop">停止</string>
+    <string name="script_rerun">重新执行</string>
+    <string name="script_delete">删除脚本</string>
+    <string name="script_added">已保存 %1$s</string>
+    <string name="script_add_failed">保存脚本失败</string>
     <string name="cancel">取消</string>
     <string name="ok">确定</string>
     <string name="music">音乐</string>

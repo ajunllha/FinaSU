@@ -73,7 +73,7 @@ internal fun HomeCard(
     }
     TonalCard(
         modifier = if (seaCard) {
-            modifier.easySuSeaCard(seaRes, androidx.compose.foundation.shape.RoundedCornerShape(homeCardCornerRadius()))
+            modifier.easySuSeaCard(seaRes, androidx.compose.foundation.shape.RoundedCornerShape(homeCardCornerRadius()), photoAlpha = 0.85f)
         } else {
             modifier
         },
