@@ -19,7 +19,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git apply --binary .easysu/starsu.patch
+          for f in .easysu/starsu.patch .easysu/starsu-music-yanse.patch .easysu/starsu-music-mingyun.patch; do git apply --binary "$f"; done
           rm -rf .easysu starsu-wf
           git add -A
           git commit -m "StarSU: apply FinaSU port patch [skip ci]"
