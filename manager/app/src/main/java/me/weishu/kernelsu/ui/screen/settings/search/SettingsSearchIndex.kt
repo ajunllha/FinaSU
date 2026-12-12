@@ -958,7 +958,6 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
     )
 
     // The rows the hub itself owns.
-    )
     add(
         hubRow(
             id = "hub.bug_feedback",
