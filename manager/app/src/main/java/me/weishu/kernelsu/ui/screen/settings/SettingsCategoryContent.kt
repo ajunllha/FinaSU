@@ -925,29 +925,10 @@ fun FunctionCategoryContent(uiState: SettingsUiState, actions: SettingsScreenAct
             },
         )
 
-        // §6.1: hide the dynamic-manager toggle entirely when the kernel cannot support it, instead
-        // of offering a switch that does nothing.
-        if (uiState.isDynamicManagerAvailable) {
-            SettingsColumn(
-                modifier = GroupModifier,
-                content = listOf {
-                    SettingsSwitch(
-                        icon = Icons.Filled.AdminPanelSettings,
-                        title = stringResource(id = R.string.allow_any_dynamic_manager),
-                        summary = stringResource(id = R.string.allow_any_dynamic_manager_summary),
-                        checked = uiState.allowAnyDynamicManager,
-                        onCheckedChange = actions.onSetAllowAnyDynamicManager
-                    )
-                }
-            )
-        }
 
         SettingsColumn(
             modifier = GroupModifier,
             content = listOf(
-                {
-                    FolkZygiskStatusItem(uiState, actions)
-                },
                 {
                     SuiStatusItem(uiState, actions)
                 },

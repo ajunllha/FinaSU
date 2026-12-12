@@ -24,7 +24,6 @@ import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.model.UiSkin
-import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ui.LocalUiSkin
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.navigation3.Route
@@ -88,9 +87,8 @@ fun AppProfileScreen(uid: Int) {
 
     // Dynamic manager (§5): flags come from the kernel, the switch is gated by the
     // capability probe (§6.1) plus the advanced "allow any app" preference.
-    val settingsRepo = remember { SettingsRepositoryImpl() }
-    val dynamicManagerAvailable = remember(uid) { Natives.isDynamicManagerEnabled() }
-    val allowAnyDynamicManager = remember(uid) { settingsRepo.allowAnyDynamicManager }
+    val dynamicManagerAvailable = false // StarSU: kernel trusts only StarSU, no dynamic managers
+    val allowAnyDynamicManager = false
     var dynamicManagerFlags by rememberSaveable(uid) { mutableIntStateOf(0) }
     var dynamicManagerChecked by rememberSaveable(uid) { mutableStateOf(false) }
     var dynamicManagerBusy by rememberSaveable(uid) { mutableStateOf(false) }

@@ -67,7 +67,7 @@ object WallpaperDownloader {
 
     private fun saveToAppPictures(context: Context, fileName: String, bytes: ByteArray): Result {
         val root = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
-        val dir = File(root, "FinaSU").apply { if (!exists()) mkdirs() }
+        val dir = File(root, "StarSU").apply { if (!exists()) mkdirs() }
         val file = File(dir, fileName)
         file.writeBytes(bytes)
         return Result.Success(Uri.fromFile(file), file.parent ?: "app pictures")

@@ -15,14 +15,14 @@ class LocalBackupLayoutTest {
     @Test
     fun `media relative dir keeps nested folders`() {
         assertEquals(
-            "Download/FinaSU/modules/example/",
+            "Download/StarSU/modules/example/",
             LocalBackupLayout.mediaRelativeDir("modules/example/a.zip"),
         )
     }
 
     @Test
     fun `media relative dir of a root file is the backup root`() {
-        assertEquals("Download/FinaSU/", LocalBackupLayout.mediaRelativeDir("a.zip"))
+        assertEquals("Download/StarSU/", LocalBackupLayout.mediaRelativeDir("a.zip"))
     }
 
     @Test
@@ -36,18 +36,18 @@ class LocalBackupLayoutTest {
     fun `round trips a file stored directly in the root`() {
         assertEquals(
             "a.zip",
-            LocalBackupLayout.toRelativePath("Download/FinaSU/", "a.zip"),
+            LocalBackupLayout.toRelativePath("Download/StarSU/", "a.zip"),
         )
         assertEquals(
             "a.zip",
-            LocalBackupLayout.toRelativePath("Download/FinaSU", "a.zip"),
+            LocalBackupLayout.toRelativePath("Download/StarSU", "a.zip"),
         )
     }
 
     @Test
     fun `rejects paths outside the backup root`() {
         assertNull(LocalBackupLayout.toRelativePath("Download/Other/", "a.zip"))
-        assertNull(LocalBackupLayout.toRelativePath("Download/FinaSUExtra/", "a.zip"))
+        assertNull(LocalBackupLayout.toRelativePath("Download/StarSUExtra/", "a.zip"))
         assertNull(LocalBackupLayout.toRelativePath("Pictures/", "a.zip"))
     }
 }

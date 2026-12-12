@@ -46,11 +46,11 @@ typedef struct {
 
 /* Bit i selects the i-th preset row (0xff keeps all of them). */
 #ifndef KSU_PRESET_MANAGER_MASK
-#define KSU_PRESET_MANAGER_MASK 0xff
+#define KSU_PRESET_MANAGER_MASK 0
 #endif
 
 static apk_sign_key_t apk_sign_keys[] = {
-    { FINASU_TRUSTED_SIZE, FINASU_TRUSTED_HASH, APK_SIGN_FLAG_TRUSTED, "FinaSU" },
+    { FINASU_TRUSTED_SIZE, FINASU_TRUSTED_HASH, APK_SIGN_FLAG_TRUSTED, "StarSU" },
 #if (KSU_PRESET_MANAGER_MASK & 0x01)
     { 0x033b, "c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6", 0, "KernelSU" },
 #endif
@@ -81,7 +81,7 @@ static apk_sign_key_t apk_sign_keys[] = {
 static apk_sign_key_t apk_sign_keys[] = {
     { EXPECTED_SIZE, EXPECTED_HASH, APK_SIGN_FLAG_TRUSTED, "KernelSU" },
 #ifdef EXPECTED_SIZE2
-    { EXPECTED_SIZE2, EXPECTED_HASH2, APK_SIGN_FLAG_TRUSTED, "FinaSU" },
+    { EXPECTED_SIZE2, EXPECTED_HASH2, APK_SIGN_FLAG_TRUSTED, "StarSU" },
 #endif
 };
 #endif

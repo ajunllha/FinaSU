@@ -29,6 +29,7 @@ import com.itos.coui.button.Button as CouiButton
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.component.easySuSeaCard
 import me.weishu.kernelsu.ui.component.material.FolkButton
 import me.weishu.kernelsu.ui.component.material.LocalWallpaperSupportingColor
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
@@ -174,10 +175,13 @@ internal fun StatusCard(
     } else null
 
     HomeCard(
-        modifier = modifier.fillMaxWidth(),
-        containerColor = workCardStyle.containerColor,
-        contentColor = workCardStyle.contentColor ?: contentColorFor(workCardStyle.containerColor),
-        wallpaperRole = workCardStyle.wallpaperRole,
+        modifier = modifier.fillMaxWidth().easySuSeaCard(
+            R.drawable.easysu_card_sea_1,
+            androidx.compose.foundation.shape.RoundedCornerShape(if (isCouiHomeSkin()) 24.dp else 20.dp),
+        ),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = androidx.compose.ui.graphics.Color.White,
+        wallpaperRole = null,
         onClick = {
             if (!state.isLateLoadMode) {
                 actions.onInstallClick()

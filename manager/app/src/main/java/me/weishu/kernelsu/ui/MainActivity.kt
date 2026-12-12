@@ -104,7 +104,14 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.model.UiSkin
 import me.weishu.kernelsu.ui.LocalUiSkin
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.ui.component.EasySuAnimatedBackground
+import me.weishu.kernelsu.ui.component.EasySuPageBackground
+import me.weishu.kernelsu.ui.component.EasySuShuffledBackgrounds
 import me.weishu.kernelsu.ui.component.FolkScaffold
+import me.weishu.kernelsu.ui.component.LocalEasySuPageBackground
+import me.weishu.kernelsu.ui.component.splash.SplashScreen
+import me.weishu.kernelsu.ui.screen.music.MusicPage
+import me.weishu.kernelsu.ui.screen.terminal.TerminalPage
 import me.weishu.kernelsu.ui.component.security.LocalAppAuthenticator
 import me.weishu.kernelsu.ui.component.security.rememberAuthenticationSession
 import me.weishu.kernelsu.ui.component.bottombar.BottomBar
@@ -520,8 +527,21 @@ open class MainActivity : FragmentActivity() {
                             .fillMaxSize()
                             .trackNavPointer(navOriginState)
                     ) {
+                        CompositionLocalProvider(
+                            LocalEasySuPageBackground provides EasySuShuffledBackgrounds[0]
+                        ) {
+                            EasySuPageBackground()
+                        }
                         WithWallpaperBackground {
                             FolkScaffold(containerColor = folkContainerColor()) { navDisplay() }
+                        }
+                        var splashDismissed by rememberSaveable { mutableStateOf(false) }
+                        if (!splashDismissed && savedInstanceState == null) {
+                            SplashScreen(
+                                isReady = true,
+                                minDurationMs = 1400L,
+                                onDismissed = { splashDismissed = true },
+                            )
                         }
                     }
                     val prefs = remember {
@@ -572,11 +592,7 @@ open class MainActivity : FragmentActivity() {
 }
 
 @Composable
-private fun folkContainerColor(): Color = when {
-    LocalFolkWallpaperTokens.current != null -> Color.Transparent
-    LocalUiSkin.current == UiSkin.COUI -> MaterialTheme.colorScheme.background
-    else -> MaterialTheme.colorScheme.surfaceContainer
-}
+private fun folkContainerColor(): Color = Color.Transparent
 
 /** Some file managers put the payload of a VIEW intent into this legacy list extra. */
 private const val EXTRA_LEGACY_URIS = "uris"
@@ -810,13 +826,30 @@ fun MainScreen(
                     ),
                 ) { page ->
                     val isCurrentPage = page == mainPagerState.pagerState.settledPage
-                    when (destinations.getOrNull(page)) {
+                    val destination = destinations.getOrNull(page)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (destination != null) {
+                            CompositionLocalProvider(
+                                LocalEasySuPageBackground provides
+                                    EasySuShuffledBackgrounds[destination.ordinal % EasySuShuffledBackgrounds.size]
+                            ) {
+                                if (destination == BottomBarDestination.Home) {
+                                    EasySuAnimatedBackground(Modifier.fillMaxSize())
+                                } else {
+                                    EasySuPageBackground()
+                                }
+                            }
+                        }
+                    when (destination) {
                         BottomBarDestination.Home -> if (renderPagerPages || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage, superuserCount, moduleEnabledCount, pluginEnabledCount, homeMetamodule)
                         BottomBarDestination.Plugin -> if (renderPagerPages || isCurrentPage) PluginPager(bottomInnerPadding, isCurrentPage)
                         BottomBarDestination.SuperUser -> if (renderPagerPages || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
                         BottomBarDestination.Module -> if (renderPagerPages || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
+                        BottomBarDestination.Terminal -> if (renderPagerPages || isCurrentPage) TerminalPage(bottomInnerPadding)
+                        BottomBarDestination.Music -> if (renderPagerPages || isCurrentPage) MusicPage(bottomInnerPadding)
                         BottomBarDestination.Setting -> if (renderPagerPages || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                         null -> Unit
+                    }
                     }
                 }
             }

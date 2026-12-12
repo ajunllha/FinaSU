@@ -199,6 +199,10 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, skin: String, on
                                         SuperUserPager(navigator, bottomPadding, current)
                                     BottomBarDestination.Module ->
                                         ModulePager(bottomPadding, current)
+                                    BottomBarDestination.Terminal ->
+                                        me.weishu.kernelsu.ui.screen.terminal.TerminalPage(bottomPadding)
+                                    BottomBarDestination.Music ->
+                                        me.weishu.kernelsu.ui.screen.music.MusicPage(bottomPadding)
                                     BottomBarDestination.Setting ->
                                         SettingPager(navigator, bottomPadding, current)
                                 }

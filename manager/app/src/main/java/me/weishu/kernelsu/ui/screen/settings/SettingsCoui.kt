@@ -62,7 +62,7 @@ import me.weishu.kernelsu.ui.screen.settings.search.SettingsHubAction
 import me.weishu.kernelsu.ui.screen.settings.search.SettingsSearchTarget
 import me.weishu.kernelsu.ui.util.resolveDeviceName
 
-private const val BUG_FEEDBACK_URL = "https://github.com/LyraVoid/FinaSU/issues/new/choose"
+private const val BUG_FEEDBACK_URL = "https://github.com/ajunllha/FinaSU/issues/new/choose"
 
 @Composable
 fun SettingPagerCoui(

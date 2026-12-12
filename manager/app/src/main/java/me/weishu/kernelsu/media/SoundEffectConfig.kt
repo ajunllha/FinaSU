@@ -26,19 +26,9 @@ object SoundEffectConfig {
     const val SOURCE_TYPE_LOCAL = "local"
     const val SOURCE_TYPE_PRESET = "preset"
 
-    val PRESETS = listOf(
-        "Zako",
-        "Zako2",
-        "Imoi",
-        "Ehe",
-        "Baka",
-        "Ciallo"
-    )
+    val PRESETS = listOf("StarSU")
 
-    val STARTUP_PRESETS = listOf(
-        "Zako",
-        "Hentai"
-    )
+    val STARTUP_PRESETS = listOf("StarSU")
 
     var isSoundEffectEnabled: Boolean by mutableStateOf(false)
         private set

@@ -142,7 +142,7 @@ class HomeUiStateTest {
             onOpenUrl = { openedUrl = it },
         )
         actions.openManagerReleases()
-        assertEquals("https://github.com/LyraVoid/FinaSU/releases", openedUrl)
+        assertEquals("https://github.com/ajunllha/FinaSU/releases", openedUrl)
         assertFalse(installClicked)
     }
 

@@ -45,7 +45,7 @@ object FloatingBarConfig {
 
     /** Which floating form to use. */
     var style: Style
-        get() = if (prefs.getString(KEY_STYLE, STYLE_DRAWER) == STYLE_STANDARD) Style.Standard else Style.Drawer
+        get() = if (prefs.getString(KEY_STYLE, STYLE_STANDARD) == STYLE_DRAWER) Style.Drawer else Style.Standard
         set(value) {
             prefs.edit { putString(KEY_STYLE, if (value == Style.Standard) STYLE_STANDARD else STYLE_DRAWER) }
             notifyChanged()
@@ -61,7 +61,7 @@ object FloatingBarConfig {
 
     /** Draw a frosted-glass (real-time blur) surface behind the bar on Android 13+. */
     var glass: Boolean
-        get() = prefs.getBoolean(KEY_GLASS, false)
+        get() = prefs.getBoolean(KEY_GLASS, true)
         set(value) {
             prefs.edit { putBoolean(KEY_GLASS, value) }
             notifyChanged()

@@ -41,8 +41,8 @@ fun ExpressiveScaffold(
         snackbarHost = snackbarHost,
         floatingActionButton = floatingActionButton,
         floatingActionButtonPosition = floatingActionButtonPosition,
-        containerColor = if (wallpaperActive) Color.Transparent else containerColor,
-        contentColor = if (wallpaperActive) MaterialTheme.colorScheme.onSurface else contentColor,
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = contentWindowInsets,
         content = content,
     )
@@ -50,7 +50,7 @@ fun ExpressiveScaffold(
 
 @Composable
 fun expressiveTopAppBarColors(
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor: Color = Color.Transparent,
     scrolledContainerColor: Color = containerColor,
 ): TopAppBarColors {
     // Wallpaper mode draws the bar platform in WallpaperChromeZone, so the bar itself is transparent

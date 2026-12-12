@@ -53,8 +53,8 @@ import me.weishu.kernelsu.ui.component.coui.rememberCouiTextStyle
 import me.weishu.kernelsu.ui.component.material.FolkFilledTonalButton
 import me.weishu.kernelsu.wallpaper.LocalFolkWallpaperTokens
 
-private const val DEVELOPER_GITHUB_URL = "https://github.com/LyraVoid/FinaSU"
-private const val DEVELOPER_TELEGRAM_URL = "https://t.me/FinaSU"
+private const val DEVELOPER_GITHUB_URL = "https://github.com/ajunllha/FinaSU"
+private const val DEVELOPER_TELEGRAM_URL = "https://github.com/ajunllha/FinaSU"
 private const val DEVELOPER_DONATE_URL = "https://ifdian.net/a/matsuzaka_yuki"
 
 /**

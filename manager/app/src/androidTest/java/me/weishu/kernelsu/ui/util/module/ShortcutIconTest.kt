@@ -17,7 +17,7 @@ class ShortcutIconTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fallback = Shortcut.defaultIconBitmap(context)
         val fina = checkNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_default))
-        val legacy = checkNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_kernelsu))
+        val legacy = checkNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_default))
 
         assertTrue(fallback.sameAs(fina.toBitmap(fallback.width, fallback.height)))
         assertFalse(fallback.sameAs(legacy.toBitmap(fallback.width, fallback.height)))

@@ -167,7 +167,7 @@ private fun NavCustomIconsSection() {
                 )
             }
             if (customEnabled) {
-                BottomBarDestination.entries.forEach { destination ->
+                NavBarVisibilityConfig.visibleDestinations().forEach { destination ->
                     add {
                         NavIconItemRow(
                             destination = destination,

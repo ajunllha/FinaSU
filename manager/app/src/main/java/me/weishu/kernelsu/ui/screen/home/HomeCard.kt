@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.layout.CouiPageDefaults
 import me.weishu.kernelsu.data.model.UiSkin
 import me.weishu.kernelsu.ui.LocalUiSkin
+import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.component.easySuSeaCard
 import me.weishu.kernelsu.ui.component.material.TonalCard
 import me.weishu.kernelsu.ui.coui.cardStep
 import me.weishu.kernelsu.ui.theme.ColorMode
@@ -59,11 +61,25 @@ internal fun HomeCard(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable () -> Unit,
 ) {
+    val seaCard = isNeutralCardColor(containerColor)
+    val seaRes = remember {
+        val crops = listOf(
+            R.drawable.easysu_card_sea_1,
+            R.drawable.easysu_card_sea_2,
+            R.drawable.easysu_card_sea_3,
+            R.drawable.easysu_card_sea_4,
+        )
+        crops[(seaCardCounter++ % crops.size + crops.size) % crops.size]
+    }
     TonalCard(
-        modifier = modifier,
-        containerColor = containerColor,
-        contentColor = contentColor,
-        wallpaperRole = wallpaperRole,
+        modifier = if (seaCard) {
+            modifier.easySuSeaCard(seaRes, androidx.compose.foundation.shape.RoundedCornerShape(homeCardCornerRadius()))
+        } else {
+            modifier
+        },
+        containerColor = if (seaCard) Color.Transparent else containerColor,
+        contentColor = if (seaCard) Color.White else contentColor,
+        wallpaperRole = if (seaCard) null else wallpaperRole,
         shape = homeCardShape(),
         onClick = onClick,
         onLongClick = onLongClick,
@@ -196,3 +212,5 @@ internal fun HomeTileCard(
         }
     }
 }
+
+private var seaCardCounter = 0

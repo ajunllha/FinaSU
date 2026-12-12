@@ -923,24 +923,6 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
     )
     add(
         SettingsCategory.FUNCTION.row(
-            id = "function.dynamic_manager",
-            titleRes = R.string.allow_any_dynamic_manager,
-            summaryRes = R.string.allow_any_dynamic_manager_summary,
-            icon = Icons.Filled.AdminPanelSettings,
-            aliases = listOf("dynamic manager", "manager", "superkey"),
-            available = { it.isDynamicManagerAvailable },
-        )
-    )
-    add(
-        SettingsCategory.FUNCTION.row(
-            id = "function.folk_zygisk",
-            titleRes = R.string.settings_folk_zygisk,
-            icon = Icons.Filled.Code,
-            aliases = listOf("folkzygisk", "zygisk", "injection"),
-        )
-    )
-    add(
-        SettingsCategory.FUNCTION.row(
             id = "function.sui",
             titleRes = R.string.sui_title,
             icon = Icons.Filled.WaterDrop,

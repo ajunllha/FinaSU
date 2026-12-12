@@ -135,7 +135,7 @@ data class HomeActions(
     val onRetryRoot: () -> Unit = {},
     val onSusfs: () -> Unit = {},
 ) {
-    fun openManagerReleases() = onOpenUrl("https://github.com/LyraVoid/FinaSU/releases")
+    fun openManagerReleases() = onOpenUrl("https://github.com/ajunllha/FinaSU/releases")
 }
 
 /**

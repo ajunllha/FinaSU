@@ -28,13 +28,12 @@ object NavBarVisibilityConfig {
 
     /** The destinations the user may hide, in bar order. */
     val hideable: List<BottomBarDestination> = listOf(
-        BottomBarDestination.Plugin,
         BottomBarDestination.SuperUser,
         BottomBarDestination.Module,
     )
 
     fun isVisible(destination: BottomBarDestination): Boolean = when (destination) {
-        BottomBarDestination.Plugin -> prefs.getBoolean(KEY_PLUGIN, true)
+        BottomBarDestination.Plugin -> false
         BottomBarDestination.SuperUser -> prefs.getBoolean(KEY_SUPERUSER, true)
         BottomBarDestination.Module -> prefs.getBoolean(KEY_MODULE, true)
         else -> true
