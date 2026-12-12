@@ -80,6 +80,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -461,9 +462,10 @@ private fun ModuleDownloadButton(
     var isDownloading by remember(downloadUrl) { mutableStateOf(false) }
     var progress by remember(downloadUrl) { mutableIntStateOf(0) }
     var downloadedUri by remember(downloadUrl) { mutableStateOf<Uri?>(null) }
+    val resources = LocalResources.current
 
     val onDownloadClick: () -> Unit = {
-        val startText = context.getString(R.string.module_start_downloading, fileName)
+        val startText = resources.getString(R.string.module_start_downloading, fileName)
         setPendingDownload {
             isDownloading = true
             scope.launch(Dispatchers.IO) {
@@ -483,7 +485,7 @@ private fun ModuleDownloadButton(
             }
         }
         confirmDialog.showConfirm(
-            title = context.getString(R.string.module_install),
+            title = resources.getString(R.string.module_install),
             content = startText,
         )
     }

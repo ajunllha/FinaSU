@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -174,6 +175,7 @@ private fun TerminalContent(
     onScriptConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val run = remember { ScriptRun() }
@@ -350,7 +352,7 @@ private fun TerminalContent(
                     runCatching { dest.delete() }
                     Toast.makeText(
                         context,
-                        context.getString(R.string.script_add_failed),
+                        resources.getString(R.string.script_add_failed),
                         Toast.LENGTH_SHORT,
                     ).show()
                     return@withContext
@@ -359,7 +361,7 @@ private fun TerminalContent(
                 select(SavedScript(dest.name, dest.absolutePath, imported = true))
                 Toast.makeText(
                     context,
-                    context.getString(R.string.script_added, dest.name),
+                    resources.getString(R.string.script_added, dest.name),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
