@@ -908,6 +908,11 @@
     <string name="media_startup">Startup sound</string>
     <string name="media_vibration">Touch vibration</string>
     <string name="media_autoplay">Auto play</string>
+    <string name="media_entry_track">Entry music</string>
+    <string name="media_entry_track_summary">Song played when entering the app</string>
+    <string name="media_entry_default">Default (playlist)</string>
+    <string name="media_entry_yanse">颜色 - Gareth.T</string>
+    <string name="media_entry_mingyun">命运 - 家家</string>
     <string name="media_loop">Loop playback</string>
     <string name="media_volume">Volume</string>
     <string name="media_intensity">Intensity</string>
@@ -1125,6 +1130,8 @@ Modified: %3$s</string>
     <string name="script_done">Done (exit %1$d)</string>
     <string name="script_stopped">Stopped</string>
     <string name="script_stop">Stop</string>
+    <string name="script_input_hint">Type input for the script…</string>
+    <string name="script_input_send">Send</string>
     <string name="script_rerun">Run again</string>
     <string name="script_delete">Delete script</string>
     <string name="script_added">Saved %1$s</string>

@@ -887,6 +887,11 @@
     <string name="media_startup">启动音效</string>
     <string name="media_vibration">触摸振动</string>
     <string name="media_autoplay">自动播放</string>
+    <string name="media_entry_track">进入音乐</string>
+    <string name="media_entry_track_summary">进入软件时自动播放的歌</string>
+    <string name="media_entry_default">默认（顺序播放）</string>
+    <string name="media_entry_yanse">颜色 - Gareth.T</string>
+    <string name="media_entry_mingyun">命运 - 家家</string>
     <string name="media_loop">循环播放</string>
     <string name="media_volume">音量</string>
     <string name="media_intensity">振动强度</string>
@@ -1120,6 +1125,8 @@
     <string name="script_done">已完成（退出码 %1$d）</string>
     <string name="script_stopped">已停止</string>
     <string name="script_stop">停止</string>
+    <string name="script_input_hint">输入要传给脚本的内容…</string>
+    <string name="script_input_send">发送</string>
     <string name="script_rerun">重新执行</string>
     <string name="script_delete">删除脚本</string>
     <string name="script_added">已保存 %1$s</string>

@@ -106,6 +106,37 @@ private fun MusicSettingsSection() {
             }
         }
         item(visible = MusicConfig.isMusicEnabled) {
+            // Entry music: which song plays on entering the app.
+            val imported = remember(MusicConfig.musicFilename) {
+                MusicConfig.getMusicDir(context).listFiles()
+                    ?.filter { it.isFile }
+                    ?.sortedBy { it.name.lowercase() }
+                    ?.map { it.name }
+                    .orEmpty()
+            }
+            val values = listOf<String?>(
+                null,
+                MusicConfig.ENTRY_BUILTIN_PREFIX + "yanse.mp3",
+                MusicConfig.ENTRY_BUILTIN_PREFIX + "mingyun.mp3",
+            ) + imported.map { MusicConfig.ENTRY_IMPORTED_PREFIX + it }
+            val labels = listOf(
+                stringResource(R.string.media_entry_default),
+                stringResource(R.string.media_entry_yanse),
+                stringResource(R.string.media_entry_mingyun),
+            ) + imported.map { it.substringBeforeLast('.') }
+            SettingsDropdown(
+                title = stringResource(R.string.media_entry_track),
+                summary = stringResource(R.string.media_entry_track_summary),
+                items = labels,
+                selectedIndex = values.indexOf(MusicConfig.entryTrack).coerceAtLeast(0),
+                onItemSelected = { index ->
+                    MusicConfig.setEntryTrackValue(values.getOrNull(index))
+                    MusicConfig.save(context)
+                    MusicManager.reload()
+                },
+            )
+        }
+        item(visible = MusicConfig.isMusicEnabled) {
             SettingsSwitch(title = stringResource(R.string.media_loop), checked = MusicConfig.isLoopingEnabled) {
                 MusicConfig.setLoopingEnabledState(it); MusicConfig.save(context); MusicManager.updateLooping(it)
             }

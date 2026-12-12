@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.media.MusicConfig
 import me.weishu.kernelsu.ui.component.EasySuGlass
 import me.weishu.kernelsu.ui.component.easySuGradientBorder
 
@@ -139,20 +140,52 @@ fun MusicPage(bottomPadding: Dp) {
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
 
+    fun saveCurrentProgress() {
+        val uri = currentUri ?: return
+        if (durationMs <= 0L) return
+        val pos = runCatching { player.currentPosition }.getOrDefault(positionMs.toInt())
+        MusicConfig.savePosition(
+            context, MusicConfig.progressKeyForUri(Uri.parse(uri)), pos, durationMs.toInt()
+        )
+    }
+
+    /** Manual select/switch resumes that song's saved progress. */
     fun playAt(index: Int) {
         if (index !in tracks.indices) return
         // Manual playback takes over from the auto-playing embedded tracks.
         me.weishu.kernelsu.media.MusicManager.pause()
         val track = tracks[index]
+        val sameTrack = currentUri == track.uri.toString()
+        if (currentUri != null && !sameTrack) saveCurrentProgress()
         runCatching {
             player.reset()
             player.setDataSource(context, track.uri)
             player.prepare()
+            val duration = player.duration.coerceAtLeast(0)
+            // Tapping the current song again restarts it; switching songs
+            // resumes the other song's saved progress.
+            val resumeAt = if (sameTrack) {
+                MusicConfig.clearPosition(context, MusicConfig.progressKeyForUri(track.uri))
+                0
+            } else {
+                MusicConfig.savedPosition(context, MusicConfig.progressKeyForUri(track.uri))
+            }
+            val startAt = if (resumeAt in 1 until (duration - 3_000).coerceAtLeast(1)) {
+                player.seekTo(resumeAt)
+                resumeAt
+            } else {
+                0
+            }
             player.start()
             currentUri = track.uri.toString()
+            if (track.builtin) {
+                MusicConfig.saveLastTrackKey(
+                    context, MusicConfig.progressKeyForUri(track.uri)
+                )
+            }
             isPlaying = true
-            positionMs = 0L
-            durationMs = player.duration.toLong().coerceAtLeast(0L)
+            positionMs = startAt.toLong()
+            durationMs = duration.toLong()
         }.onFailure {
             runCatching { player.reset() }
             isPlaying = false
@@ -161,12 +194,20 @@ fun MusicPage(bottomPadding: Dp) {
 
     val latestTracks by rememberUpdatedState(tracks)
     val latestIndex by rememberUpdatedState(currentIndex)
+    val latestUri by rememberUpdatedState(currentUri)
+    val latestDuration by rememberUpdatedState(durationMs)
     DisposableEffect(Unit) {
         player.setOnCompletionListener {
             val list = latestTracks
+            // Finished song restarts from the beginning next time.
+            list.getOrNull(latestIndex)?.let {
+                MusicConfig.clearPosition(context, MusicConfig.progressKeyForUri(it.uri))
+            }
             if (list.isNotEmpty()) {
                 val next = (latestIndex + 1).mod(list.size)
                 val track = list[next]
+                // Auto-advance always starts the next song from the beginning.
+                MusicConfig.clearPosition(context, MusicConfig.progressKeyForUri(track.uri))
                 runCatching {
                     player.reset()
                     player.setDataSource(context, track.uri)
@@ -185,12 +226,25 @@ fun MusicPage(bottomPadding: Dp) {
             isPlaying = false
             true
         }
-        onDispose { runCatching { player.release() } }
+        onDispose {
+            // Leaving the page: keep progress so re-selecting resumes here.
+            val uri = latestUri
+            if (uri != null && latestDuration > 0L) {
+                val pos = runCatching { player.currentPosition }.getOrDefault(0)
+                MusicConfig.savePosition(
+                    context, MusicConfig.progressKeyForUri(Uri.parse(uri)),
+                    pos, latestDuration.toInt()
+                )
+            }
+            runCatching { player.release() }
+        }
     }
 
     LaunchedEffect(isPlaying, currentIndex) {
+        var ticks = 0
         while (isPlaying) {
             positionMs = runCatching { player.currentPosition.toLong() }.getOrDefault(positionMs)
+            if (++ticks % 10 == 0) saveCurrentProgress()
             delay(500)
         }
     }
@@ -334,6 +388,7 @@ fun MusicPage(bottomPadding: Dp) {
                             positionMs = target
                         }
                     },
+                    onValueChangeFinished = { saveCurrentProgress() },
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -349,7 +404,12 @@ fun MusicPage(bottomPadding: Dp) {
                     IconButton(
                         onClick = {
                             runCatching {
-                                if (isPlaying) player.pause() else player.start()
+                                if (isPlaying) {
+                                    player.pause()
+                                    saveCurrentProgress()
+                                } else {
+                                    player.start()
+                                }
                                 isPlaying = !isPlaying
                             }
                         },

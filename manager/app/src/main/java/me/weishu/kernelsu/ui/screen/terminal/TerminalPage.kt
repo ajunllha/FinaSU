@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -42,6 +44,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -72,6 +76,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -191,6 +196,7 @@ private fun TerminalContent(
     var logRunning by remember { mutableStateOf(false) }
     var logExitCode by remember { mutableStateOf<Int?>(null) }
     var logStopped by remember { mutableStateOf(false) }
+    var inputText by remember { mutableStateOf("") }
 
     val selected = scripts.firstOrNull { it.path == selectedPath } ?: scripts.firstOrNull()
 
@@ -212,6 +218,7 @@ private fun TerminalContent(
         run.destroy()
         val gen = run.generation
         logLines.clear()
+        inputText = ""
         logExitCode = null
         logStopped = false
         logRunning = true
@@ -257,6 +264,20 @@ private fun TerminalContent(
         select(script)
         logScript = script
         startRun(script)
+    }
+
+    fun sendInput() {
+        val text = inputText
+        if (text.isEmpty() || !logRunning) return
+        inputText = ""
+        appendLog("> $text")
+        val process = run.process ?: return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                process.outputStream.write((text + "\n").toByteArray())
+                process.outputStream.flush()
+            }
+        }
     }
 
     fun stopRun() {
@@ -447,6 +468,39 @@ private fun TerminalContent(
                                 )
                             }
                         }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        enabled = logRunning,
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.script_input_hint)) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { sendInput() }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            disabledTextColor = Color(0xFF8FA3D9),
+                            focusedBorderColor = Color(0xFF8B5CF6),
+                            unfocusedBorderColor = Color(0xFF4A5FA5),
+                            focusedContainerColor = Color(0xFF120B24),
+                            unfocusedContainerColor = Color(0xFF120B24),
+                            disabledContainerColor = Color(0xFF120B24),
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { sendInput() },
+                        enabled = logRunning && inputText.isNotEmpty(),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.height(56.dp),
+                    ) {
+                        Text(stringResource(R.string.script_input_send), fontWeight = FontWeight.Bold)
                     }
                 }
             }

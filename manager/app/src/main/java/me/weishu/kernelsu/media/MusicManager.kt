@@ -28,6 +28,8 @@ object MusicManager : DefaultLifecycleObserver {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var progressJob: Job? = null
     private var builtinIndex = 0
+    private var currentKey: String? = null
+    private var startFromBeginning = false
     private val playingState = MutableStateFlow(false)
     private val positionState = MutableStateFlow(0)
     private val durationState = MutableStateFlow(0)
@@ -80,21 +82,69 @@ object MusicManager : DefaultLifecycleObserver {
             }
     }
 
+    /** The single entry track chosen in Settings, or null for the default. */
+    private fun selectedEntryFile(): File? {
+        val context = me.weishu.kernelsu.ksuApp
+        val selection = MusicConfig.entryTrack ?: return null
+        return when {
+            selection.startsWith(MusicConfig.ENTRY_BUILTIN_PREFIX) -> {
+                val name = selection.removePrefix(MusicConfig.ENTRY_BUILTIN_PREFIX)
+                builtinFiles().firstOrNull { it.name.equals(name, ignoreCase = true) }
+            }
+            selection.startsWith(MusicConfig.ENTRY_IMPORTED_PREFIX) -> {
+                val name = selection.removePrefix(MusicConfig.ENTRY_IMPORTED_PREFIX)
+                // Basename only: the stored value must stay inside the music dir.
+                File(MusicConfig.getMusicDir(context), File(name).name)
+                    .takeIf { it.isFile }
+            }
+            else -> null
+        }
+    }
+
     private fun prepare() {
         if (!initialized) return
-        val custom = MusicConfig.getMusicFile(me.weishu.kernelsu.ksuApp)
-        val builtin = if (custom == null) builtinFiles() else emptyList()
-        val file = custom ?: builtin.getOrNull(builtinIndex % builtin.size.coerceAtLeast(1)) ?: return
+        val context = me.weishu.kernelsu.ksuApp
+        val selected = selectedEntryFile()
+        val custom = if (selected == null) {
+            MusicConfig.getMusicFile(context)
+        } else {
+            null
+        }
+        val builtin = if (selected == null && custom == null) builtinFiles() else emptyList()
+        if (builtin.isNotEmpty() && !startFromBeginning) {
+            // Resume the song that was playing last time, not always the first.
+            val last = MusicConfig.lastTrackKey(context)
+            val idx = builtin.indexOfFirst { MusicConfig.progressKeyForFile(it) == last }
+            if (idx >= 0) builtinIndex = idx
+        }
+        val file = selected ?: custom
+            ?: builtin.getOrNull(builtinIndex % builtin.size.coerceAtLeast(1)) ?: return
+        val key = MusicConfig.progressKeyForFile(file)
+        currentKey = key
+        MusicConfig.saveLastTrackKey(context, key)
+        val resumeAt = if (startFromBeginning) {
+            MusicConfig.clearPosition(context, key)
+            0
+        } else {
+            MusicConfig.savedPosition(context, key)
+        }
+        startFromBeginning = false
         val current = MediaPlayer()
         player = current
         runCatching {
             current.setDataSource(file.path)
             current.setVolume(MusicConfig.volume, MusicConfig.volume)
-            current.isLooping = custom != null && MusicConfig.isLoopingEnabled
+            // A single chosen entry song loops; the default playlist advances.
+            current.isLooping = selected != null ||
+                (custom != null && MusicConfig.isLoopingEnabled)
             current.setOnPreparedListener {
                 if (player === it) {
                     prepared = true
                     durationState.value = it.duration
+                    if (resumeAt > 0 && resumeAt < it.duration - 3_000) {
+                        runCatching { it.seekTo(resumeAt) }
+                        positionState.value = resumeAt
+                    }
                     if (requested && foreground && MusicConfig.isMusicEnabled) start()
                 }
             }
@@ -103,9 +153,13 @@ object MusicManager : DefaultLifecycleObserver {
                     progressJob?.cancel()
                     playingState.value = false
                     positionState.value = 0
-                    if (custom == null && requested && foreground && MusicConfig.isMusicEnabled) {
-                        // Advance the embedded playlist (颜色 -> 命运 -> ...).
+                    // Finished: next time this song starts from the beginning.
+                    MusicConfig.clearPosition(me.weishu.kernelsu.ksuApp, key)
+                    if (selected == null && custom == null && requested && foreground && MusicConfig.isMusicEnabled) {
+                        // Advance the embedded playlist (颜色 -> 命运 -> ...),
+                        // the next song always starts from the beginning.
                         builtinIndex++
+                        startFromBeginning = true
                         val old = player
                         player = null
                         prepared = false
@@ -127,8 +181,12 @@ object MusicManager : DefaultLifecycleObserver {
             playingState.value = true
             progressJob?.cancel()
             progressJob = scope.launch {
+                var ticks = 0
                 while (isActive) {
-                    positionState.value = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+                    val pos = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+                    positionState.value = pos
+                    // Persist progress every ~5s so killing the app still resumes.
+                    if (++ticks % 10 == 0) saveProgress(pos)
                     delay(500)
                 }
             }
@@ -140,8 +198,18 @@ object MusicManager : DefaultLifecycleObserver {
         suspendPlayback()
     }
 
+    private fun saveProgress(positionMs: Int? = null) {
+        val key = currentKey ?: return
+        if (!prepared) return
+        val pos = positionMs ?: runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+        MusicConfig.savePosition(me.weishu.kernelsu.ksuApp, key, pos, durationState.value)
+    }
+
     private fun suspendPlayback() {
         progressJob?.cancel()
+        // Save before pausing: backgrounding/exiting stops playback, and the
+        // next entry resumes from here.
+        saveProgress()
         if (prepared) runCatching { if (player?.isPlaying == true) player?.pause() }
         playingState.value = false
     }
@@ -152,10 +220,12 @@ object MusicManager : DefaultLifecycleObserver {
         if (!prepared) return
         val target = position.coerceIn(0, durationState.value)
         runCatching { player?.seekTo(target); positionState.value = target }
+        saveProgress(target)
     }
 
     fun stop() {
         progressJob?.cancel()
+        saveProgress()
         val old = player
         player = null
         prepared = false

@@ -171,14 +171,13 @@ object EasySuShell {
                 ksudPath(context)?.let { ksud ->
                     val process = ProcessBuilder(listOf(ksud, "debug", "su"))
                         .redirectErrorStream(true).start()
+                    // One line: script inherits stdin, so input typed in the
+                    // log sheet reaches the script; shell exits right after.
                     runCatching {
-                        process.outputStream.bufferedWriter().use { writer ->
-                            writer.write(command)
-                            writer.newLine()
-                            writer.write("exit")
-                            writer.newLine()
-                            writer.flush()
-                        }
+                        val writer = process.outputStream.bufferedWriter()
+                        writer.write(command + "; exit \$?")
+                        writer.newLine()
+                        writer.flush()
                     }
                     return process
                 }
