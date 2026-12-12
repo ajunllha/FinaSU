@@ -299,3 +299,186 @@ index e3acf17..5730c90 100644
          val track = tracks[index]
          runCatching {
              player.reset()
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt
+index cc4230d..fcdfd49 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt
+@@ -1,5 +1,6 @@
+ package me.weishu.kernelsu.ui.screen.terminal
+ 
++import android.content.Context
+ import android.net.Uri
+ import android.provider.OpenableColumns
+ import androidx.activity.compose.rememberLauncherForActivityResult
+@@ -46,6 +47,7 @@ import androidx.compose.material3.Scaffold
+ import androidx.compose.material3.SegmentedButton
+ import androidx.compose.material3.SegmentedButtonDefaults
+ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
++import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.material3.TopAppBar
+@@ -164,6 +166,10 @@ private fun TerminalContent(
+     var running by remember { mutableStateOf(false) }
+     var confirmScript by remember { mutableStateOf<String?>(null) }
+     val listState = rememberLazyListState()
++    val prefs = remember {
++        context.getSharedPreferences("starsu_terminal", Context.MODE_PRIVATE)
++    }
++    var enabled by remember { mutableStateOf(prefs.getBoolean("terminal_enabled", false)) }
+ 
+     fun appendLine(text: String, isCommand: Boolean = false) {
+         lines.add(TermLine(text.take(MAX_LINE_LENGTH), isCommand))
+@@ -171,6 +177,7 @@ private fun TerminalContent(
+     }
+ 
+     fun startSession() {
++        if (!enabled) return
+         session.destroy()
+         val gen = session.generation
+         scope.launch(Dispatchers.IO) {
+@@ -202,7 +209,23 @@ private fun TerminalContent(
+         }
+     }
+ 
++    fun setEnabled(value: Boolean) {
++        enabled = value
++        prefs.edit().putBoolean("terminal_enabled", value).apply()
++        if (value) {
++            startSession()
++        } else {
++            session.destroy()
++            running = false
++            isRoot = null
++        }
++    }
++
+     fun sendCommand(command: String) {
++        if (!enabled) {
++            appendLine("terminal disabled")
++            return
++        }
+         val cmd = command.trim()
+         if (cmd.isEmpty()) return
+         if (history.lastOrNull() != cmd) {
+@@ -245,7 +268,7 @@ private fun TerminalContent(
+         }
+     }
+ 
+-    LaunchedEffect(Unit) { startSession() }
++    LaunchedEffect(Unit) { if (enabled) startSession() }
+     DisposableEffect(Unit) { onDispose { session.destroy() } }
+ 
+     LaunchedEffect(pendingScript) {
+@@ -308,6 +331,7 @@ private fun TerminalContent(
+                 TextButton(
+                     onClick = {
+                         confirmScript = null
++                        if (!enabled) setEnabled(true)
+                         sendCommand("sh ${EasySuShell.quote(script)}")
+                     },
+                 ) { Text(stringResource(R.string.run_script)) }
+@@ -331,7 +355,7 @@ private fun TerminalContent(
+                     )
+                 },
+                 actions = {
+-                    IconButton(onClick = { scriptPicker.launch(arrayOf("*/*")) }) {
++                    IconButton(onClick = { scriptPicker.launch(arrayOf("*/*")) }, enabled = enabled) {
+                         Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.run_script))
+                     }
+                     IconButton(
+@@ -339,13 +363,14 @@ private fun TerminalContent(
+                             appendLine("^C", isCommand = true)
+                             startSession()
+                         },
++                        enabled = enabled,
+                     ) {
+                         Icon(Icons.Filled.Stop, contentDescription = "Ctrl+C")
+                     }
+                     IconButton(onClick = { lines.clear() }) {
+                         Icon(Icons.Filled.DeleteSweep, contentDescription = stringResource(R.string.terminal_clear))
+                     }
+-                    IconButton(onClick = { startSession() }) {
++                    IconButton(onClick = { startSession() }, enabled = enabled) {
+                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.terminal_restart))
+                     }
+                 },
+@@ -358,6 +383,22 @@ private fun TerminalContent(
+         Column(
+             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 12.dp),
+         ) {
++            Card(
++                shape = RoundedCornerShape(20.dp),
++                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
++            ) {
++                Row(
++                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.SpaceBetween,
++                ) {
++                    Text(
++                        stringResource(R.string.terminal_enable),
++                        fontWeight = FontWeight.Bold,
++                    )
++                    Switch(checked = enabled, onCheckedChange = { setEnabled(it) })
++                }
++            }
+             if (isRoot == false) {
+                 Card(
+                     colors = CardDefaults.cardColors(
+@@ -384,6 +425,13 @@ private fun TerminalContent(
+                     )
+                     .easySuGradientBorder(RoundedCornerShape(24.dp)),
+             ) {
++                if (!enabled && lines.isEmpty()) {
++                    Text(
++                        stringResource(R.string.terminal_disabled_hint),
++                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
++                        color = Color(0xFFE6DEFF),
++                    )
++                }
+                 SelectionContainer {
+                     LazyColumn(
+                         state = listState,
+@@ -433,6 +481,7 @@ private fun TerminalContent(
+                     modifier = Modifier.size(36.dp),
+                 ) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) }
+                 OutlinedTextField(
++                    enabled = enabled,
+                     value = input,
+                     onValueChange = { input = it },
+                     modifier = Modifier.weight(1f),
+@@ -458,6 +507,7 @@ private fun TerminalContent(
+                 )
+                 Spacer(Modifier.width(4.dp))
+                 Button(
++                    enabled = enabled,
+                     onClick = {
+                         sendCommand(input)
+                         input = ""
+diff --git a/manager/app/src/main/res/values-zh-rCN/strings.xml b/manager/app/src/main/res/values-zh-rCN/strings.xml
+index 1f90cd1..1009515 100644
+--- a/manager/app/src/main/res/values-zh-rCN/strings.xml
++++ b/manager/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1117,6 +1117,8 @@
+     <string name="terminal_input_hint">输入命令</string>
+     <string name="terminal_no_root">未获得 Root，当前为普通 Shell</string>
+     <string name="terminal_restart">重启会话</string>
++    <string name="terminal_enable">启用终端</string>
++    <string name="terminal_disabled_hint">终端已关闭，打开开关启动 Shell</string>
+     <string name="cancel">取消</string>
+     <string name="ok">确定</string>
+     <string name="music">音乐</string>
+diff --git a/manager/app/src/main/res/values/strings.xml b/manager/app/src/main/res/values/strings.xml
+index b6b72bb..851bcca 100644
+--- a/manager/app/src/main/res/values/strings.xml
++++ b/manager/app/src/main/res/values/strings.xml
+@@ -1122,6 +1122,8 @@ Modified: %3$s</string>
+     <string name="terminal_input_hint">Type a command</string>
+     <string name="terminal_no_root">Root not available, using plain shell</string>
+     <string name="terminal_restart">Restart session</string>
++    <string name="terminal_enable">Enable terminal</string>
++    <string name="terminal_disabled_hint">Terminal is off. Turn on the switch to start the shell.</string>
+     <string name="cancel">Cancel</string>
+     <string name="ok">OK</string>
+     <string name="music">Music</string>
