@@ -10,3 +10,16 @@ index f85dd34..a083823 100644
  import androidx.compose.foundation.interaction.MutableInteractionSource
  import androidx.compose.foundation.interaction.PressInteraction
  import androidx.compose.foundation.interaction.collectIsPressedAsState
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomePreview.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomePreview.kt
+index ea2d553..9b87a7d 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomePreview.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/home/HomePreview.kt
+@@ -108,7 +108,7 @@ private fun HomeScreenPreviewContent(
+                     onClick = {},
+                 )
+             }
+-            InfoCard(previewSystemInfo.copy(selinuxStatus = selinuxStatus))
++            InfoCard(systemInfo = previewSystemInfo.copy(selinuxStatus = selinuxStatus))
+             SupportLinks(onOpenUrl = {})
+         }
+     }
