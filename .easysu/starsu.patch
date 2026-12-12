@@ -1,0 +1,1660 @@
+diff --git a/kernel/manager/throne_tracker.c b/kernel/manager/throne_tracker.c
+index 0e9f48f..52added 100644
+--- a/kernel/manager/throne_tracker.c
++++ b/kernel/manager/throne_tracker.c
+@@ -297,7 +297,8 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
+                     pr_info("Found new base.apk at path: %s, matched: %d, trusted: %d\n", candidate_path, matched,
+                             matched && match.trusted);
+ 
+-                    if (matched && match.trusted && match.index >= 0) {
++                    if (matched && match.trusted && match.index >= 0 &&
++                        is_manager_apk(candidate_path)) {
+                         crown_manager(candidate_path, uid_data);
+ 
+                         // Manager found, clear APK cache list
+diff --git a/manager/app/src/androidTest/java/me/weishu/kernelsu/ui/util/module/ShortcutIconTest.kt b/manager/app/src/androidTest/java/me/weishu/kernelsu/ui/util/module/ShortcutIconTest.kt
+index 94e3006..9e2bf03 100644
+--- a/manager/app/src/androidTest/java/me/weishu/kernelsu/ui/util/module/ShortcutIconTest.kt
++++ b/manager/app/src/androidTest/java/me/weishu/kernelsu/ui/util/module/ShortcutIconTest.kt
+@@ -5,7 +5,6 @@ import androidx.core.graphics.drawable.toBitmap
+ import androidx.test.ext.junit.runners.AndroidJUnit4
+ import androidx.test.platform.app.InstrumentationRegistry
+ import me.weishu.kernelsu.R
+-import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ import org.junit.runner.RunWith
+@@ -13,13 +12,11 @@ import org.junit.runner.RunWith
+ @RunWith(AndroidJUnit4::class)
+ class ShortcutIconTest {
+     @Test
+-    fun fallbackUsesTheFinaSuIcon() {
++    fun fallbackUsesTheStarSuIcon() {
+         val context = InstrumentationRegistry.getInstrumentation().targetContext
+         val fallback = Shortcut.defaultIconBitmap(context)
+-        val fina = checkNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_default))
+-        val legacy = checkNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_default))
++        val star = checkNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_default))
+ 
+-        assertTrue(fallback.sameAs(fina.toBitmap(fallback.width, fallback.height)))
+-        assertFalse(fallback.sameAs(legacy.toBitmap(fallback.width, fallback.height)))
++        assertTrue(fallback.sameAs(star.toBitmap(fallback.width, fallback.height)))
+     }
+ }
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/data/sui/SuiPermissionHost.kt b/manager/app/src/main/java/me/weishu/kernelsu/data/sui/SuiPermissionHost.kt
+index 79d42dc..58eeb14 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/data/sui/SuiPermissionHost.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/data/sui/SuiPermissionHost.kt
+@@ -5,7 +5,6 @@ import android.app.NotificationManager
+ import android.app.PendingIntent
+ import android.content.Context
+ import android.content.Intent
+-import android.os.Build
+ import android.os.Bundle
+ import android.os.IBinder
+ import android.util.Log
+@@ -39,7 +38,6 @@ enum class SuiPermissionDecision(val allowed: Boolean, val shell: Boolean, val o
+ object SuiPermissionHost {
+     private const val TAG = "SuiManagement"
+     private const val API_VERSION = 13
+-    private const val PACKAGE_NAME = "com.kaer.starsu"
+ 
+     private const val KEY_PACKAGE_NAME = "shizuku:attach-package-name"
+     private const val KEY_API_VERSION = "shizuku:attach-api-version"
+@@ -74,7 +72,7 @@ object SuiPermissionHost {
+             service.attachApplication(
+                 application,
+                 Bundle().apply {
+-                    putString(KEY_PACKAGE_NAME, PACKAGE_NAME)
++                    putString(KEY_PACKAGE_NAME, appContext?.packageName ?: "com.kaer.starsu")
+                     putInt(KEY_API_VERSION, API_VERSION)
+                     putBoolean(KEY_HANDOFF, false)
+                 },
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt
+index 916a5a7..57ca793 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/component/EasySuGlass.kt
+@@ -128,8 +128,8 @@ fun EasySuPageBackground(modifier: Modifier = Modifier) {
+ /** Staggered fade + rise entrance. */
+ @Composable
+ fun Modifier.easySuEntrance(index: Int = 0): Modifier {
+-    val progress = remember { Animatable(0f) }
+-    LaunchedEffect(Unit) {
++    val progress = remember(index) { Animatable(0f) }
++    LaunchedEffect(index) {
+         delay((index * 70).toLong())
+         progress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+     }
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
+index 3124b0e..e3acf17 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/music/MusicPage.kt
+@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableLongStateOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import androidx.core.content.ContextCompat
+ import java.io.File
++import java.util.Locale
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+@@ -129,28 +131,57 @@ fun MusicPage(bottomPadding: Dp) {
+     }
+ 
+     val player = remember { MediaPlayer() }
+-    var currentIndex by remember { mutableIntStateOf(-1) }
++    // Identity by uri, not index: importing/granting refreshes the list and
++    // shifts indices, which would point the controls at the wrong track.
++    var currentUri by remember { mutableStateOf<String?>(null) }
++    val currentIndex = tracks.indexOfFirst { it.uri.toString() == currentUri }
+     var isPlaying by remember { mutableStateOf(false) }
+     var positionMs by remember { mutableLongStateOf(0L) }
+     var durationMs by remember { mutableLongStateOf(0L) }
+ 
+     fun playAt(index: Int) {
+         if (index !in tracks.indices) return
++        val track = tracks[index]
+         runCatching {
+             player.reset()
+-            player.setDataSource(context, tracks[index].uri)
++            player.setDataSource(context, track.uri)
+             player.prepare()
+             player.start()
+-            currentIndex = index
++            currentUri = track.uri.toString()
+             isPlaying = true
+             positionMs = 0L
+             durationMs = player.duration.toLong().coerceAtLeast(0L)
++        }.onFailure {
++            runCatching { player.reset() }
++            isPlaying = false
+         }
+     }
+ 
++    val latestTracks by rememberUpdatedState(tracks)
++    val latestIndex by rememberUpdatedState(currentIndex)
+     DisposableEffect(Unit) {
+         player.setOnCompletionListener {
+-            if (tracks.isNotEmpty()) playAt((currentIndex + 1) % tracks.size)
++            val list = latestTracks
++            if (list.isNotEmpty()) {
++                val next = (latestIndex + 1).mod(list.size)
++                val track = list[next]
++                runCatching {
++                    player.reset()
++                    player.setDataSource(context, track.uri)
++                    player.prepare()
++                    player.start()
++                    currentUri = track.uri.toString()
++                    isPlaying = true
++                    positionMs = 0L
++                    durationMs = player.duration.toLong().coerceAtLeast(0L)
++                }.onFailure { isPlaying = false }
++            } else {
++                isPlaying = false
++            }
++        }
++        player.setOnErrorListener { _, _, _ ->
++            isPlaying = false
++            true
+         }
+         onDispose { runCatching { player.release() } }
+     }
+@@ -180,19 +211,24 @@ fun MusicPage(bottomPadding: Dp) {
+                 Text(stringResource(R.string.music_import))
+             }
+         }
+-        when {
+-            !hasPermission && tracks.isEmpty() -> {
+-                Column(
+-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+-                    horizontalAlignment = Alignment.CenterHorizontally,
+-                ) {
+-                    Text(stringResource(R.string.music_no_permission), color = Color.White)
+-                    Spacer(Modifier.height(16.dp))
+-                    Button(onClick = { permissionLauncher.launch(musicPermission()) }) {
+-                        Text(stringResource(R.string.music_grant))
+-                    }
++        if (!hasPermission) {
++            // Builtin/imported tracks keep the list non-empty, so the grant
++            // entry must not depend on the list being empty.
++            Row(
++                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                Text(
++                    stringResource(R.string.music_no_permission),
++                    color = Color.White,
++                    modifier = Modifier.weight(1f),
++                )
++                Button(onClick = { permissionLauncher.launch(musicPermission()) }) {
++                    Text(stringResource(R.string.music_grant))
+                 }
+             }
++        }
++        when {
+             loaded && tracks.isEmpty() -> {
+                 Text(
+                     stringResource(R.string.music_empty),
+@@ -284,7 +320,11 @@ fun MusicPage(bottomPadding: Dp) {
+                     overflow = TextOverflow.Ellipsis,
+                 )
+                 Slider(
+-                    value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
++                    value = if (durationMs > 0) {
++                        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
++                    } else {
++                        0f
++                    },
+                     onValueChange = { fraction ->
+                         if (durationMs > 0) {
+                             val target = (fraction * durationMs).toLong()
+@@ -376,6 +416,7 @@ private fun importTracks(context: android.content.Context, uris: List<Uri>): Int
+     var count = 0
+     val dir = importedMusicDir(context)
+     for (uri in uris) {
++        var destFile: File? = null
+         runCatching {
+             var name = "music_${System.currentTimeMillis()}"
+             context.contentResolver.query(
+@@ -396,16 +437,19 @@ private fun importTracks(context: android.content.Context, uris: List<Uri>): Int
+                         if (ext.isEmpty()) "" else ".$ext"
+                 )
+             }
++            destFile = dest
+             val input = context.contentResolver.openInputStream(uri)
+                 ?: error("cannot open picked audio")
+             input.use { stream ->
+                 dest.outputStream().use { stream.copyTo(it) }
+             }
+             if (dest.length() == 0L) {
+-                dest.delete()
+                 error("empty audio file")
+             }
+             count++
++        }.onFailure {
++            // Do not leave a partial file behind to be listed as a track.
++            destFile?.let { runCatching { it.delete() } }
+         }
+     }
+     return count
+@@ -414,15 +458,18 @@ private fun importTracks(context: android.content.Context, uris: List<Uri>): Int
+ private fun queryImportedTracks(context: android.content.Context): List<MusicTrack> {
+     val dir = importedMusicDir(context)
+     val files = dir.listFiles()?.filter { it.isFile } ?: return emptyList()
+-    return files.sortedBy { it.name.lowercase() }.map { file ->
++    return files.sortedBy { it.name.lowercase(Locale.ROOT) }.map { file ->
+         var duration = 0L
+         runCatching {
+             val retriever = android.media.MediaMetadataRetriever()
+-            retriever.setDataSource(file.absolutePath)
+-            duration = retriever.extractMetadata(
+-                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+-            )?.toLongOrNull() ?: 0L
+-            retriever.release()
++            try {
++                retriever.setDataSource(file.absolutePath)
++                duration = retriever.extractMetadata(
++                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
++                )?.toLongOrNull() ?: 0L
++            } finally {
++                retriever.release()
++            }
+         }
+         MusicTrack(
+             id = -file.absolutePath.hashCode().toLong(),
+@@ -452,20 +499,30 @@ private fun queryBuiltinTracks(context: android.content.Context): List<MusicTrac
+         runCatching {
+             val dest = File(dir, name)
+             if (!dest.exists() || dest.length() == 0L) {
++                // Copy via a temp file so an interrupted first copy cannot
++                // leave a truncated track that is never re-copied.
++                val tmp = File(dir, "$name.tmp")
+                 context.assets.open("music/$name").use { input ->
+-                    dest.outputStream().use { input.copyTo(it) }
++                    tmp.outputStream().use { input.copyTo(it) }
++                }
++                if (tmp.length() == 0L || !tmp.renameTo(dest)) {
++                    tmp.delete()
++                    error("builtin copy failed")
+                 }
+             }
+             var duration = 0L
+             runCatching {
+                 val retriever = android.media.MediaMetadataRetriever()
+-                retriever.setDataSource(dest.absolutePath)
+-                duration = retriever.extractMetadata(
+-                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+-                )?.toLongOrNull() ?: 0L
+-                retriever.release()
++                try {
++                    retriever.setDataSource(dest.absolutePath)
++                    duration = retriever.extractMetadata(
++                        android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
++                    )?.toLongOrNull() ?: 0L
++                } finally {
++                    retriever.release()
++                }
+             }
+-            val key = name.substringBeforeLast('.').lowercase()
++            val key = name.substringBeforeLast('.').lowercase(Locale.ROOT)
+             val (title, artist) = meta[key] ?: (name.substringBeforeLast('.') to "")
+             MusicTrack(
+                 id = -("builtin:$name").hashCode().toLong(),
+@@ -481,5 +538,5 @@ private fun queryBuiltinTracks(context: android.content.Context): List<MusicTrac
+ 
+ private fun formatDuration(ms: Long): String {
+     val totalSeconds = (ms / 1000).coerceAtLeast(0)
+-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
++    return "%d:%02d".format(Locale.ROOT, totalSeconds / 60, totalSeconds % 60)
+ }
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/settings/SettingsExtraSections.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/settings/SettingsExtraSections.kt
+index 18cb21d..f2b8f78 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/settings/SettingsExtraSections.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/settings/SettingsExtraSections.kt
+@@ -39,7 +39,7 @@ import androidx.compose.material3.Slider
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.rememberSliderState
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.collectAsState
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -134,7 +134,7 @@ private fun NavCustomIconsSection() {
+     val context = LocalContext.current
+     val scope = rememberCoroutineScope()
+     val resources = LocalResources.current
+-    val revision by BottomBarIconConfig.revision.collectAsState()
++    val revision by BottomBarIconConfig.revision.collectAsStateWithLifecycle()
+     val customEnabled = remember(revision) { BottomBarIconConfig.isEnabled }
+     var iconPickTarget by remember { mutableStateOf<BottomBarDestination?>(null) }
+     val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+@@ -189,7 +189,7 @@ private fun NavCustomIconsSection() {
+ 
+ @Composable
+ private fun NavLayoutSection() {
+-    val revision by NavBarVisibilityConfig.revision.collectAsState()
++    val revision by NavBarVisibilityConfig.revision.collectAsStateWithLifecycle()
+     val visibility = remember(revision) {
+         NavBarVisibilityConfig.hideable.associateWith { NavBarVisibilityConfig.isVisible(it) }
+     }
+@@ -220,11 +220,11 @@ private fun NavLayoutSection() {
+ 
+ @Composable
+ private fun NavModeSection() {
+-    val navModeRevision by NavModeConfig.revision.collectAsState()
++    val navModeRevision by NavModeConfig.revision.collectAsStateWithLifecycle()
+     val navMode = remember(navModeRevision) { NavModeConfig.mode }
+     val pageSwipe = remember(navModeRevision) { NavModeConfig.pageSwipe }
+     val coui = LocalUiSkin.current == UiSkin.COUI
+-    val floatingRevision by FloatingBarConfig.revision.collectAsState()
++    val floatingRevision by FloatingBarConfig.revision.collectAsStateWithLifecycle()
+     val floatingStyle = remember(floatingRevision) { FloatingBarConfig.style }
+     val floatingCompact = remember(floatingRevision) { FloatingBarConfig.compact }
+     val floatingGlass = remember(floatingRevision) { FloatingBarConfig.glass }
+@@ -244,7 +244,7 @@ private fun NavModeSection() {
+         stringResource(R.string.settings_nav_mode_rail),
+         stringResource(R.string.settings_nav_mode_floating),
+     )
+-    val iconAnimationRevision by NavIconAnimationConfig.revision.collectAsState()
++    val iconAnimationRevision by NavIconAnimationConfig.revision.collectAsStateWithLifecycle()
+     val iconAnimation = remember(iconAnimationRevision) { NavIconAnimationConfig.animation }
+     val iconAnimations = NavIconAnimation.entries
+     val iconAnimationLabels = listOf(
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/EasySuShell.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/EasySuShell.kt
+index 932a13a..ac13558 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/EasySuShell.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/EasySuShell.kt
+@@ -13,10 +13,14 @@ import java.util.concurrent.TimeUnit
+ object EasySuShell {
+     @Volatile private var cachedRoot: Boolean? = null
+ 
++    @Volatile private var cachedRootAt: Long = 0L
++
+     @Volatile private var rootViaKsud: Boolean = false
+ 
+     private const val RC_MARKER = "__EASYSU_RC__:"
+ 
++    private const val MAX_OUTPUT_CHARS = 2 * 1024 * 1024
++
+     fun quote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+ 
+     private fun ksudPath(context: Context): String? {
+@@ -35,7 +39,10 @@ object EasySuShell {
+         val reader = Thread {
+             runCatching {
+                 process.inputStream.bufferedReader().forEachLine { line ->
+-                    synchronized(output) { output.appendLine(line) }
++                    synchronized(output) {
++                        // Cap captured output so a huge listing cannot OOM the UI.
++                        if (output.length < MAX_OUTPUT_CHARS) output.appendLine(line)
++                    }
+                 }
+             }
+         }
+@@ -62,11 +69,15 @@ object EasySuShell {
+     }
+ 
+     /** Feed [command] to an interactive root shell (ksud debug su) via stdin. */
+-    private fun execViaKsud(ksud: String, command: String): Pair<Int, String>? {
++    private fun execViaKsud(
++        ksud: String,
++        command: String,
++        timeoutSeconds: Long = 0,
++    ): Pair<Int, String>? {
+         val script = command + "\n__easysu_rc=\$?\necho $RC_MARKER\$__easysu_rc\n" +
+             "exit \$__easysu_rc\n"
+         val (code, output) = runCatching {
+-            runProcess(listOf(ksud, "debug", "su"), stdin = script)
++            runProcess(listOf(ksud, "debug", "su"), stdin = script, timeoutSeconds = timeoutSeconds)
+         }.getOrNull() ?: return null
+         val markerIndex = output.lastIndexOf(RC_MARKER)
+         if (markerIndex < 0) return null
+@@ -75,11 +86,16 @@ object EasySuShell {
+         return rc to output.substring(0, markerIndex)
+     }
+ 
++    @Synchronized
+     fun isRoot(context: Context): Boolean {
+-        cachedRoot?.let { return it }
++        // Cache success forever; re-probe failure after a short TTL so a
++        // later grant is picked up without probing on every refresh.
++        cachedRoot?.let {
++            if (it || System.currentTimeMillis() - cachedRootAt < 30_000) return it
++        }
+         val result = runCatching {
+             val ksud = ksudPath(context)
+-            val viaKsud = ksud?.let { execViaKsud(it, "id -u") }
++            val viaKsud = ksud?.let { execViaKsud(it, "id -u", timeoutSeconds = 5) }
+             when {
+                 viaKsud != null -> {
+                     rootViaKsud = viaKsud.second.trim() == "0"
+@@ -94,6 +110,7 @@ object EasySuShell {
+             }
+         }.getOrDefault(false)
+         cachedRoot = result
++        cachedRootAt = System.currentTimeMillis()
+         return result
+     }
+ 
+@@ -112,6 +129,7 @@ object EasySuShell {
+                 // Root wrappers exit immediately when root is unavailable.
+                 Thread.sleep(200)
+                 if (process.isAlive || cmd == candidates.last()) return process
++                runCatching { process.destroyForcibly() }
+             } catch (e: Throwable) {
+                 last = e
+             }
+@@ -122,13 +140,20 @@ object EasySuShell {
+     /** Run one command, return exit code to merged output. */
+     fun exec(context: Context, command: String): Pair<Int, String> {
+         if (isRoot(context)) {
+-            ksudPath(context)?.let { ksud ->
+-                execViaKsud(ksud, command)?.let { return it }
+-                // ksud root is known to work; a missing marker means the
+-                // command itself exited the shell, so do not rerun it.
+-                if (rootViaKsud) return 0 to ""
++            // Only use the ksud channel when the probe proved it works.
++            // Trying it otherwise could execute the command and then, on a
++            // missing marker, rerun it via su (double execution).
++            if (rootViaKsud) {
++                ksudPath(context)?.let { ksud ->
++                    execViaKsud(ksud, command)?.let { return it }
++                    // Missing marker: the command exited the shell itself.
++                    return 0 to ""
++                }
+             }
+-            runCatching { return runProcess(listOf("su", "-c", command)) }
++            // Root is known to work via su; never fall through to plain sh,
++            // which would rerun a command that may already have executed.
++            return runCatching { runProcess(listOf("su", "-c", command)) }
++                .getOrDefault(-1 to "exec failed")
+         }
+         return runCatching {
+             runProcess(listOf("sh", "-c", command))
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/FileManagerPage.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/FileManagerPage.kt
+index 7556033..8c3ce53 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/FileManagerPage.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/FileManagerPage.kt
+@@ -68,6 +68,7 @@ import me.weishu.kernelsu.R
+ import java.io.File
+ import java.text.SimpleDateFormat
+ import java.util.Date
++import java.util.Locale
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+@@ -92,11 +93,17 @@ private val TEXT_EXTENSIONS = setOf(
+ 
+ private fun formatSize(size: Long): String = when {
+     size < 1024 -> "$size B"
+-    size < 1024 * 1024 -> "%.1f KB".format(size / 1024.0)
+-    size < 1024 * 1024 * 1024 -> "%.1f MB".format(size / 1024.0 / 1024)
+-    else -> "%.2f GB".format(size / 1024.0 / 1024 / 1024)
++    size < 1024 * 1024 -> "%.1f KB".format(Locale.ROOT, size / 1024.0)
++    size < 1024 * 1024 * 1024 -> "%.1f MB".format(Locale.ROOT, size / 1024.0 / 1024)
++    else -> "%.2f GB".format(Locale.ROOT, size / 1024.0 / 1024 / 1024)
+ }
+ 
++private const val MAX_EDIT_BYTES = 1048576L
++
++/** A single path segment: no separators, no traversal, not blank. */
++private fun isValidName(name: String): Boolean =
++    name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\u0000' !in name
++
+ /** StarSU file manager: root browsing via shell, plain fallback without root. */
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+@@ -121,12 +128,13 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+     var editorText by remember { mutableStateOf("") }
+     var editorLoading by remember { mutableStateOf(false) }
+ 
+-    fun refresh() {
++    fun refresh(clearError: Boolean = true) {
+         loading = true
+-        error = null
++        if (clearError) error = null
++        val pathSnapshot = currentPath
+         scope.launch(Dispatchers.IO) {
+             val root = EasySuShell.isRoot(context)
+-            val dir = EasySuShell.quote(currentPath)
++            val dir = EasySuShell.quote(pathSnapshot)
+             val command = "cd -- $dir 2>/dev/null && ls -A1 | while IFS= read -r n; do " +
+                 "s=\$(stat -c '%F|%s|%Y|%a' -- \"\$n\" 2>/dev/null); " +
+                 "[ -n \"\$s\" ] && printf '%s|%s\\n' \"\$s\" \"\$n\"; done"
+@@ -138,7 +146,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                 if (name.isEmpty()) return@mapNotNull null
+                 FileEntry(
+                     name = name,
+-                    path = if (currentPath.endsWith("/")) currentPath + name else "$currentPath/$name",
++                    path = if (pathSnapshot.endsWith("/")) pathSnapshot + name else "$pathSnapshot/$name",
+                     isDirectory = parts[0].contains("directory"),
+                     size = parts[1].toLongOrNull() ?: 0L,
+                     modified = (parts[2].toLongOrNull() ?: 0L) * 1000,
+@@ -146,7 +154,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                 )
+             }.sortedWith(
+                 compareByDescending<FileEntry> { it.isDirectory }
+-                    .thenBy { it.name.lowercase() },
++                    .thenBy { it.name.lowercase(Locale.ROOT) },
+             )
+             withContext(Dispatchers.Main) {
+                 isRoot = root
+@@ -155,6 +163,8 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                 loading = false
+                 if (code != 0 && parsed.isEmpty()) {
+                     error = output.trim().ifEmpty { "ls failed ($code)" }
++                } else if (clearError) {
++                    error = null
+                 }
+             }
+         }
+@@ -164,13 +174,23 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+         scope.launch(Dispatchers.IO) {
+             val (code, output) = EasySuShell.exec(context, command)
+             withContext(Dispatchers.Main) {
+-                if (code != 0) error = output.trim().ifEmpty { "failed ($code)" }
+-                refresh()
++                // Refresh must not erase the operation error before it is seen.
++                refresh(clearError = false)
++                error = if (code != 0) {
++                    output.trim().ifEmpty { "failed ($code)" }
++                } else {
++                    null
++                }
+             }
+         }
+     }
+ 
+-    fun openEditor(path: String) {
++    fun openEditor(path: String, size: Long = 0L) {
++        if (size > MAX_EDIT_BYTES) {
++            // Editing would silently truncate the file to the read cap.
++            error = "file too large to edit (${formatSize(size)})"
++            return
++        }
+         editorPath = path
+         editorLoading = true
+         editorText = ""
+@@ -209,9 +229,18 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+             confirmButton = {
+                 TextButton(
+                     onClick = {
+-                        val dest = File(File(entry.path).parentFile, name).absolutePath
+                         renameEntry = null
+-                        runOp("mv -- ${EasySuShell.quote(entry.path)} ${EasySuShell.quote(dest)}")
++                        if (!isValidName(name)) {
++                            error = "invalid name: $name"
++                        } else if (name != entry.name && entries.any { it.name == name }) {
++                            error = "already exists: $name"
++                        } else if (name != entry.name) {
++                            val dest = File(File(entry.path).parentFile, name).absolutePath
++                            runOp(
++                                "mv -- ${EasySuShell.quote(entry.path)} " +
++                                    EasySuShell.quote(dest),
++                            )
++                        }
+                     },
+                 ) { Text(stringResource(android.R.string.ok)) }
+             },
+@@ -323,7 +352,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                     TextButton(
+                         onClick = {
+                             scriptEntry = null
+-                            openEditor(entry.path)
++                            openEditor(entry.path, entry.size)
+                         },
+                     ) { Text(stringResource(R.string.file_edit)) }
+                     TextButton(onClick = { scriptEntry = null }) {
+@@ -367,7 +396,11 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                 TextButton(
+                     onClick = {
+                         showNewDialog = false
+-                        if (name.isNotBlank()) {
++                        if (!isValidName(name)) {
++                            error = "invalid name: $name"
++                        } else if (entries.any { it.name == name }) {
++                            error = "already exists: $name"
++                        } else {
+                             val dest = if (currentPath.endsWith("/")) {
+                                 currentPath + name
+                             } else {
+@@ -375,7 +408,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                             }
+                             runOp(
+                                 if (isFolder) {
+-                                    "mkdir -p -- ${EasySuShell.quote(dest)}"
++                                    "mkdir -- ${EasySuShell.quote(dest)}"
+                                 } else {
+                                     "touch -- ${EasySuShell.quote(dest)}"
+                                 },
+@@ -413,6 +446,7 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                     },
+                     actions = {
+                         TextButton(
++                            enabled = !editorLoading,
+                             onClick = {
+                                 scope.launch(Dispatchers.IO) {
+                                     val tmp = File(context.cacheDir, "easysu_edit.tmp")
+@@ -498,12 +532,20 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                             onClick = {
+                                 val clip = clipboard ?: return@IconButton
+                                 clipboard = null
++                                val destName = File(clip.path).name
+                                 val dest = if (currentPath.endsWith("/")) {
+-                                    currentPath + File(clip.path).name
++                                    currentPath + destName
+                                 } else {
+-                                    "$currentPath/${File(clip.path).name}"
++                                    "$currentPath/$destName"
+                                 }
+-                                runOp(
++                                when {
++                                    dest == clip.path ->
++                                        error = "already exists: $destName"
++                                    dest.startsWith(clip.path.trimEnd('/') + "/") ->
++                                        error = "cannot copy a folder into itself"
++                                    entries.any { it.name == destName } ->
++                                        error = "already exists: $destName"
++                                    else -> runOp(
+                                     when (clip.mode) {
+                                         ClipboardMode.COPY ->
+                                             "cp -r -- ${EasySuShell.quote(clip.path)} " +
+@@ -511,8 +553,9 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                                         ClipboardMode.MOVE ->
+                                             "mv -- ${EasySuShell.quote(clip.path)} " +
+                                                 EasySuShell.quote(dest)
+-                                    },
+-                                )
++                                        },
++                                    )
++                                }
+                             },
+                         ) {
+                             Icon(
+@@ -581,8 +624,8 @@ fun FileManagerContent(onRunScript: (String) -> Unit) {
+                                     entry.name.endsWith(".sh", ignoreCase = true) ->
+                                         scriptEntry = entry
+                                     entry.name.substringAfterLast('.', "")
+-                                        .lowercase() in TEXT_EXTENSIONS ->
+-                                        openEditor(entry.path)
++                                        .lowercase(Locale.ROOT) in TEXT_EXTENSIONS ->
++                                        openEditor(entry.path, entry.size)
+                                     else -> infoEntry = entry
+                                 }
+                             },
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt
+index 97d187f..cc4230d 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/terminal/TerminalPage.kt
+@@ -99,7 +99,7 @@ private class TerminalSession {
+     fun destroy() {
+         generation++
+         runCatching { writer?.close() }
+-        runCatching { process?.destroy() }
++        runCatching { process?.destroyForcibly() }
+         writer = null
+         process = null
+     }
+@@ -178,6 +178,11 @@ private fun TerminalContent(
+             withContext(Dispatchers.Main) { isRoot = root }
+             runCatching {
+                 val process = EasySuShell.startInteractive(context)
++                if (session.generation != gen) {
++                    // A newer session (or dispose) won; do not leak this shell.
++                    runCatching { process.destroyForcibly() }
++                    return@launch
++                }
+                 session.process = process
+                 session.writer = BufferedWriter(OutputStreamWriter(process.outputStream))
+                 withContext(Dispatchers.Main) {
+@@ -208,20 +213,33 @@ private fun TerminalContent(
+         appendLine((if (isRoot == true) "# " else "$ ") + cmd, isCommand = true)
+         running = true
+         scope.launch(Dispatchers.IO) {
+-            val writer = session.writer
+-            if (writer == null || session.process?.isAlive != true) {
++            if (session.writer == null || session.process?.isAlive != true) {
+                 withContext(Dispatchers.Main) { startSession() }
+-                // give the new shell a moment, then write
+-                Thread.sleep(400)
+             }
+-            runCatching {
+-                session.writer?.apply {
+-                    write(cmd)
+-                    newLine()
+-                    flush()
++            // Wait for the (re)started shell instead of dropping the command
++            // after a fixed sleep; root probing can take seconds.
++            var waitedMs = 0
++            while ((session.writer == null || session.process?.isAlive != true) &&
++                waitedMs < 10_000
++            ) {
++                Thread.sleep(100)
++                waitedMs += 100
++            }
++            val writer = session.writer
++            if (writer == null || session.process?.isAlive != true) {
++                scope.launch(Dispatchers.Main) {
++                    appendLine("shell not ready, command not sent: $cmd")
++                }
++            } else {
++                runCatching {
++                    writer.apply {
++                        write(cmd)
++                        newLine()
++                        flush()
++                    }
++                }.onFailure { e ->
++                    scope.launch(Dispatchers.Main) { appendLine("write failed: ${e.message}") }
+                 }
+-            }.onFailure { e ->
+-                scope.launch(Dispatchers.Main) { appendLine("write failed: ${e.message}") }
+             }
+             scope.launch(Dispatchers.Main) { running = false }
+         }
+@@ -252,11 +270,24 @@ private fun TerminalContent(
+                 }
+             }.getOrNull() ?: "script.sh"
+             val dir = File(context.cacheDir, "scripts").apply { mkdirs() }
+-            val dest = File(dir, name)
+-            runCatching {
+-                context.contentResolver.openInputStream(uri)?.use { inputStream ->
++            // DISPLAY_NAME is attacker-controlled: basename + sanitize so it
++            // cannot escape the scripts dir, and never reuse a stale file.
++            val safeName = File(name).name
++                .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
++                .takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "script.sh"
++            val dest = File(dir, "${System.currentTimeMillis()}_$safeName")
++            val copied = runCatching {
++                val input = context.contentResolver.openInputStream(uri)
++                    ?: error("cannot open picked script")
++                input.use { inputStream ->
+                     dest.outputStream().use { inputStream.copyTo(it) }
+                 }
++                dest.length() > 0
++            }.getOrDefault(false)
++            if (!copied) {
++                runCatching { dest.delete() }
++                withContext(Dispatchers.Main) { appendLine("script copy failed: $safeName") }
++                return@launch
+             }
+             withContext(Dispatchers.Main) { confirmScript = dest.absolutePath }
+         }
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/themepreview/ThemePreviewActivity.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/themepreview/ThemePreviewActivity.kt
+index a9e3b87..2fb6f44 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/themepreview/ThemePreviewActivity.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/themepreview/ThemePreviewActivity.kt
+@@ -38,6 +38,7 @@ import me.weishu.kernelsu.ui.LocalUiSkin
+ import me.weishu.kernelsu.ui.component.bottombar.BottomBar
+ import me.weishu.kernelsu.ui.component.bottombar.BottomBarDestination
+ import me.weishu.kernelsu.ui.component.bottombar.NavigationBadgeState
++import me.weishu.kernelsu.ui.component.bottombar.NavBarVisibilityConfig
+ import me.weishu.kernelsu.ui.component.bottombar.rememberMainPagerState
+ import me.weishu.kernelsu.ui.component.security.AppAuthenticator
+ import me.weishu.kernelsu.ui.component.security.LocalAppAuthenticator
+@@ -130,7 +131,7 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, skin: String, on
+     val density = remember(systemDensity) {
+         Density(systemDensity.density * repository.pageScale, systemDensity.fontScale)
+     }
+-    val destinations = remember { BottomBarDestination.entries }
++    val destinations = remember { NavBarVisibilityConfig.visibleDestinations() }
+     val pagerState = rememberPagerState(pageCount = { destinations.size })
+     val scope = rememberCoroutineScope()
+     val mainPagerState = rememberMainPagerState(pagerState, destinations, scope)
+@@ -199,10 +200,14 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, skin: String, on
+                                         SuperUserPager(navigator, bottomPadding, current)
+                                     BottomBarDestination.Module ->
+                                         ModulePager(bottomPadding, current)
+-                                    BottomBarDestination.Terminal ->
+-                                        me.weishu.kernelsu.ui.screen.terminal.TerminalPage(bottomPadding)
+-                                    BottomBarDestination.Music ->
+-                                        me.weishu.kernelsu.ui.screen.music.MusicPage(bottomPadding)
++                                    // Preview must not start a real shell or scan music.
++                                    BottomBarDestination.Terminal, BottomBarDestination.Music ->
++                                        Box(Modifier.fillMaxSize()) {
++                                            Text(
++                                                destinations[page].themeKey,
++                                                modifier = Modifier.padding(20.dp),
++                                            )
++                                        }
+                                     BottomBarDestination.Setting ->
+                                         SettingPager(navigator, bottomPadding, current)
+                                 }
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/ui/util/LauncherIconUtils.kt b/manager/app/src/main/java/me/weishu/kernelsu/ui/util/LauncherIconUtils.kt
+index 38e760b..c1e0ea4 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/ui/util/LauncherIconUtils.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/ui/util/LauncherIconUtils.kt
+@@ -22,8 +22,6 @@ object LauncherIconUtils {
+ 
+     const val PREF_ICON_STYLE = "launcher_icon_style"
+     const val STYLE_DEFAULT = "default"
+-    const val STYLE_GEOMETRY = "geometry"
+-    const val STYLE_KERNELSU = "kernelsu"
+ 
+     val styles = listOf(STYLE_DEFAULT)
+ 
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/ThemeExportService.kt b/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/ThemeExportService.kt
+index eb415a9..21fe9d3 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/ThemeExportService.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/ThemeExportService.kt
+@@ -13,7 +13,7 @@ import java.io.File
+ 
+ object ThemeExportService {
+     /** Public folder, relative to the shared Downloads directory, where exported themes land. */
+-    val DOWNLOAD_DIR: String = "${Environment.DIRECTORY_DOWNLOADS}/FinaSU/Themes"
++    val DOWNLOAD_DIR: String = "${Environment.DIRECTORY_DOWNLOADS}/StarSU/Themes"
+ 
+     /**
+      * Writes [metadata]'s theme package into the shared Downloads collection under [DOWNLOAD_DIR].
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryDownloader.kt b/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryDownloader.kt
+index 3397866..219a592 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryDownloader.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryDownloader.kt
+@@ -14,7 +14,7 @@ import java.io.File
+ 
+ /**
+  * Saves a wallpaper into the user-visible gallery. On Android Q+ this uses
+- * MediaStore (`Pictures/FinaSU`); older releases fall back to the app's
++ * MediaStore (`Pictures/StarSU`); older releases fall back to the app's
+  * external pictures directory (no extra runtime permission required).
+  */
+ object WallpaperDownloader {
+@@ -52,7 +52,7 @@ object WallpaperDownloader {
+         val values = ContentValues().apply {
+             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+             put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(fileName))
+-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/FinaSU")
++            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/StarSU")
+             put(MediaStore.MediaColumns.IS_PENDING, 1)
+         }
+         val resolver = context.contentResolver
+@@ -62,7 +62,7 @@ object WallpaperDownloader {
+         values.clear()
+         values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+         resolver.update(uri, values, null, null)
+-        return Result.Success(uri, "Pictures/FinaSU")
++        return Result.Success(uri, "Pictures/StarSU")
+     }
+ 
+     private fun saveToAppPictures(context: Context, fileName: String, bytes: ByteArray): Result {
+diff --git a/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryModels.kt b/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryModels.kt
+index 3c7c22c..c859a14 100644
+--- a/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryModels.kt
++++ b/manager/app/src/main/java/me/weishu/kernelsu/wallpaper/gallery/GalleryModels.kt
+@@ -61,6 +61,6 @@ data class WallpaperItem(
+                 .substringBefore('?')
+                 .substringAfterLast('.', "webp")
+                 .ifBlank { "webp" }
+-            return "FinaSU_${deviceKey}_${id}.$ext"
++            return "StarSU_${deviceKey}_${id}.$ext"
+         }
+ }
+diff --git a/manager/app/src/main/res/drawable-nodpi/easysu_bg.webp b/manager/app/src/main/res/drawable-nodpi/easysu_bg.webp
+deleted file mode 100644
+index 4dd65f284c9354134c222c6926fe72f08dec9346..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 20270
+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
+F001G<1DyZ>
+
+diff --git a/manager/app/src/main/res/values-ar/strings.xml b/manager/app/src/main/res/values-ar/strings.xml
+index 2064337..98bd8c1 100644
+--- a/manager/app/src/main/res/values-ar/strings.xml
++++ b/manager/app/src/main/res/values-ar/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">غير مثبت</string>
+     <string name="home_click_to_install">إضغط للتثبيت</string>
+     <string name="home_working">يعمل</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">معلومات النظام</string>
+     <string name="home_tile_device">الجهاز</string>
+diff --git a/manager/app/src/main/res/values-es/strings.xml b/manager/app/src/main/res/values-es/strings.xml
+index aa265f4..ad58b64 100644
+--- a/manager/app/src/main/res/values-es/strings.xml
++++ b/manager/app/src/main/res/values-es/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">No instalado</string>
+     <string name="home_click_to_install">Toca para instalar</string>
+     <string name="home_working">Funcionando</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">Información del sistema</string>
+     <string name="home_tile_device">Dispositivo</string>
+diff --git a/manager/app/src/main/res/values-in/strings.xml b/manager/app/src/main/res/values-in/strings.xml
+index 104d6e2..4f3af69 100644
+--- a/manager/app/src/main/res/values-in/strings.xml
++++ b/manager/app/src/main/res/values-in/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">Tidak terpasang</string>
+     <string name="home_click_to_install">Ketuk untuk memasang</string>
+     <string name="home_working">Berfungsi</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">Info sistem</string>
+     <string name="home_tile_device">Perangkat</string>
+diff --git a/manager/app/src/main/res/values-ja/strings.xml b/manager/app/src/main/res/values-ja/strings.xml
+index d8b1bad..8e64169 100644
+--- a/manager/app/src/main/res/values-ja/strings.xml
++++ b/manager/app/src/main/res/values-ja/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">未インストール</string>
+     <string name="home_click_to_install">タップしてインストール</string>
+     <string name="home_working">動作中</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">システム情報</string>
+     <string name="home_tile_device">デバイス</string>
+diff --git a/manager/app/src/main/res/values-ko/strings.xml b/manager/app/src/main/res/values-ko/strings.xml
+index 3d8d2ec..0978abd 100644
+--- a/manager/app/src/main/res/values-ko/strings.xml
++++ b/manager/app/src/main/res/values-ko/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">설치되지 않음</string>
+     <string name="home_click_to_install">이 곳을 눌러 설치하기</string>
+     <string name="home_working">작동 중</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">시스템 정보</string>
+     <string name="home_tile_device">기기</string>
+diff --git a/manager/app/src/main/res/values-mgl/strings.xml b/manager/app/src/main/res/values-mgl/strings.xml
+index 972df7f..15e1098 100644
+--- a/manager/app/src/main/res/values-mgl/strings.xml
++++ b/manager/app/src/main/res/values-mgl/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">尚未觉醒</string>
+     <string name="home_click_to_install">点击觉醒</string>
+     <string name="home_working">神域展开</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">魔法界信息</string>
+     <string name="home_tile_device">法器</string>
+diff --git a/manager/app/src/main/res/values-pl/strings.xml b/manager/app/src/main/res/values-pl/strings.xml
+index d91ccaa..012348b 100644
+--- a/manager/app/src/main/res/values-pl/strings.xml
++++ b/manager/app/src/main/res/values-pl/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">Nie zainstalowano</string>
+     <string name="home_click_to_install">Kliknij, aby zainstalować</string>
+     <string name="home_working">Działa</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">Informacje o systemie</string>
+     <string name="home_tile_device">Urządzenie</string>
+diff --git a/manager/app/src/main/res/values-pt-rBR/strings.xml b/manager/app/src/main/res/values-pt-rBR/strings.xml
+index 1eaf545..eeaa887 100644
+--- a/manager/app/src/main/res/values-pt-rBR/strings.xml
++++ b/manager/app/src/main/res/values-pt-rBR/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">Não instalado</string>
+     <string name="home_click_to_install">Clique para instalar</string>
+     <string name="home_working">Em execução</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">Informações do sistema</string>
+     <string name="home_tile_device">Dispositivo</string>
+diff --git a/manager/app/src/main/res/values-ru/strings.xml b/manager/app/src/main/res/values-ru/strings.xml
+index f842ff8..ac41163 100644
+--- a/manager/app/src/main/res/values-ru/strings.xml
++++ b/manager/app/src/main/res/values-ru/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">Не установлен</string>
+     <string name="home_click_to_install">Нажмите, чтобы установить</string>
+     <string name="home_working">Работает</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">Системная информация</string>
+     <string name="home_tile_device">Устройство</string>
+diff --git a/manager/app/src/main/res/values-tr/strings.xml b/manager/app/src/main/res/values-tr/strings.xml
+index c4c302c..c0b365e 100644
+--- a/manager/app/src/main/res/values-tr/strings.xml
++++ b/manager/app/src/main/res/values-tr/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">Kurulmadı</string>
+     <string name="home_click_to_install">Yüklemek için dokunun</string>
+     <string name="home_working">Çalışıyor</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">Sistem bilgisi</string>
+     <string name="home_tile_device">Cihaz</string>
+diff --git a/manager/app/src/main/res/values-vi/strings.xml b/manager/app/src/main/res/values-vi/strings.xml
+index 62e9ae8..4178697 100644
+--- a/manager/app/src/main/res/values-vi/strings.xml
++++ b/manager/app/src/main/res/values-vi/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">Chưa cài đặt</string>
+     <string name="home_click_to_install">Nhấn để cài đặt</string>
+     <string name="home_working">Đang hoạt động</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">Thông tin hệ thống</string>
+     <string name="home_tile_device">Thiết bị</string>
+diff --git a/manager/app/src/main/res/values-zh-rAG/strings.xml b/manager/app/src/main/res/values-zh-rAG/strings.xml
+index 0dbaac3..dfd9a6a 100644
+--- a/manager/app/src/main/res/values-zh-rAG/strings.xml
++++ b/manager/app/src/main/res/values-zh-rAG/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">还没装喵！</string>
+     <string name="home_click_to_install">戳一下就能装喵！</string>
+     <string name="home_working">正在干活喵！</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">系统信息喵</string>
+     <string name="home_tile_device">设备喵</string>
+diff --git a/manager/app/src/main/res/values-zh-rAT/strings.xml b/manager/app/src/main/res/values-zh-rAT/strings.xml
+index 7aee821..13618e0 100644
+--- a/manager/app/src/main/res/values-zh-rAT/strings.xml
++++ b/manager/app/src/main/res/values-zh-rAT/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">未蒙神恩</string>
+     <string name="home_click_to_install">点触蒙恩</string>
+     <string name="home_working">圣光运转中</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">圣域情报</string>
+     <string name="home_tile_device">圣器</string>
+diff --git a/manager/app/src/main/res/values-zh-rCK/strings.xml b/manager/app/src/main/res/values-zh-rCK/strings.xml
+index e1a3d68..bf993e6 100644
+--- a/manager/app/src/main/res/values-zh-rCK/strings.xml
++++ b/manager/app/src/main/res/values-zh-rCK/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">还没上灶</string>
+     <string name="home_click_to_install">点一下上灶</string>
+     <string name="home_working">灶上忙着</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">饭庄信息</string>
+     <string name="home_tile_device">灶具</string>
+diff --git a/manager/app/src/main/res/values-zh-rCN/strings.xml b/manager/app/src/main/res/values-zh-rCN/strings.xml
+index caf4438..1f90cd1 100644
+--- a/manager/app/src/main/res/values-zh-rCN/strings.xml
++++ b/manager/app/src/main/res/values-zh-rCN/strings.xml
+@@ -22,7 +22,7 @@
+     <string name="home_not_installed">未安装</string>
+     <string name="home_click_to_install">点击安装</string>
+     <string name="home_working">工作中</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">系统信息</string>
+     <string name="home_tile_device">设备</string>
+@@ -146,7 +146,7 @@
+     <string name="home_learn_kernelsu_url">https://kernelsu.org/zh_CN/guide/what-is-kernelsu.html</string>
+     <string name="home_click_to_learn_kernelsu">了解如何安装 KernelSU 以及如何开发模块</string>
+     <string name="home_learn_finasu">了解 StarSU</string>
+-    <string name="home_learn_finasu_url">https://github.com/ajunllha/StarSU</string>
++    <string name="home_learn_finasu_url">https://github.com/ajunllha/FinaSU</string>
+     <string name="home_click_to_learn_finasu">了解 StarSU 的功能与模块</string>
+     <string name="home_support_title">支持开发</string>
+     <string name="home_support_content">KernelSU 将保持免费开源，向开发者捐赠以表示支持</string>
+@@ -1058,7 +1058,7 @@
+     <string name="guide_welcome_desc">内核级 Root 管理，内置 Zygisk 实现、Shizuku API 后端、VFS 路径重定向与模块挂载引擎。</string>
+     <string name="guide_repo_title">开源在 GitHub</string>
+     <string name="guide_repo_desc">源码、问题反馈和版本更新都在仓库里。</string>
+-    <string name="guide_repo_url">github.com/ajunllha/StarSU</string>
++    <string name="guide_repo_url">github.com/ajunllha/FinaSU</string>
+     <string name="guide_repo_action">打开仓库</string>
+     <string name="guide_features_title">内置能力</string>
+     <string name="guide_features_desc">四个引擎内置于管理器中，无需额外安装模块。</string>
+diff --git a/manager/app/src/main/res/values-zh-rMC/strings.xml b/manager/app/src/main/res/values-zh-rMC/strings.xml
+index 6738283..0ea2917 100644
+--- a/manager/app/src/main/res/values-zh-rMC/strings.xml
++++ b/manager/app/src/main/res/values-zh-rMC/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">未合成</string>
+     <string name="home_click_to_install">点击合成</string>
+     <string name="home_working">联机中</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">红石系统信息</string>
+     <string name="home_tile_device">设备</string>
+diff --git a/manager/app/src/main/res/values-zh-rTW/strings.xml b/manager/app/src/main/res/values-zh-rTW/strings.xml
+index 04d71cd..331e729 100644
+--- a/manager/app/src/main/res/values-zh-rTW/strings.xml
++++ b/manager/app/src/main/res/values-zh-rTW/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">尚未安裝</string>
+     <string name="home_click_to_install">點選開始安裝</string>
+     <string name="home_working">已開始運作</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">系統資訊</string>
+     <string name="home_tile_device">裝置</string>
+diff --git a/manager/app/src/main/res/values-zh-rWC/strings.xml b/manager/app/src/main/res/values-zh-rWC/strings.xml
+index ac104cc..654283b 100644
+--- a/manager/app/src/main/res/values-zh-rWC/strings.xml
++++ b/manager/app/src/main/res/values-zh-rWC/strings.xml
+@@ -13,7 +13,7 @@
+     <string name="home_not_installed">未入仙门</string>
+     <string name="home_click_to_install">点触引仙入道</string>
+     <string name="home_working">闭关修炼中</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">天道信息</string>
+     <string name="home_tile_device">仙器</string>
+diff --git a/manager/app/src/main/res/values/arrays.xml b/manager/app/src/main/res/values/arrays.xml
+index e56c79e..c22e94a 100644
+--- a/manager/app/src/main/res/values/arrays.xml
++++ b/manager/app/src/main/res/values/arrays.xml
+@@ -2,7 +2,7 @@
+ <resources>
+     <!-- Language picker entries. Kept in sync with the locale directories. FolkPatch's curated
+          set is a superset: StarSU intentionally omits the "文言" (zh-WY) variant for now. -->
+-    <string-array name="languages">
++    <string-array name="languages" translatable="false">
+         <item>@string/system_default</item>
+         <item>English</item>
+         <item>Polski</item>
+@@ -25,7 +25,7 @@
+         <item>方块世界</item>
+     </string-array>
+ 
+-    <string-array name="languages_values">
++    <string-array name="languages_values" translatable="false">
+         <item>default</item>
+         <item>en</item>
+         <item>pl</item>
+diff --git a/manager/app/src/main/res/values/strings.xml b/manager/app/src/main/res/values/strings.xml
+index 73395fa..b6b72bb 100644
+--- a/manager/app/src/main/res/values/strings.xml
++++ b/manager/app/src/main/res/values/strings.xml
+@@ -22,7 +22,7 @@
+     <string name="home_not_installed">Not installed</string>
+     <string name="home_click_to_install">Tap to install</string>
+     <string name="home_working">Working</string>
+-    <string name="home_tile_status">KernelSU</string>
++    <string name="home_tile_status">StarSU</string>
+     <string name="home_tile_manager">StarSU</string>
+     <string name="home_tile_system">System info</string>
+     <string name="home_tile_device">Device</string>
+@@ -167,7 +167,7 @@
+     <string name="home_learn_kernelsu_url">https://kernelsu.org/guide/what-is-kernelsu.html</string>
+     <string name="home_click_to_learn_kernelsu">Learn how to install KernelSU and use modules.</string>
+     <string name="home_learn_finasu">Learn about StarSU</string>
+-    <string name="home_learn_finasu_url">https://github.com/ajunllha/StarSU</string>
++    <string name="home_learn_finasu_url">https://github.com/ajunllha/FinaSU</string>
+     <string name="home_click_to_learn_finasu">Discover StarSU\'s features and modules.</string>
+     <string name="home_support_title">Support Us</string>
+     <string name="home_support_content">KernelSU is, and always will be, free, and open source. However, you can show us that you care by making a donation.</string>
+@@ -1063,7 +1063,7 @@
+     <string name="guide_welcome_desc">Kernel-level root management with a Zygisk engine, a Shizuku API backend, VFS path redirection and a module mount engine built in.</string>
+     <string name="guide_repo_title">Open source on GitHub</string>
+     <string name="guide_repo_desc">Source code, issue reports and release notes all live in the repository.</string>
+-    <string name="guide_repo_url">github.com/ajunllha/StarSU</string>
++    <string name="guide_repo_url">github.com/ajunllha/FinaSU</string>
+     <string name="guide_repo_action">Open repository</string>
+     <string name="guide_features_title">What\'s built in</string>
+     <string name="guide_features_desc">Four engines run inside the manager, no extra module required.</string>
+diff --git a/manager/app/src/test/java/me/weishu/kernelsu/ui/util/DownloaderTest.kt b/manager/app/src/test/java/me/weishu/kernelsu/ui/util/DownloaderTest.kt
+index 9772ed2..42ac634 100644
+--- a/manager/app/src/test/java/me/weishu/kernelsu/ui/util/DownloaderTest.kt
++++ b/manager/app/src/test/java/me/weishu/kernelsu/ui/util/DownloaderTest.kt
+@@ -11,10 +11,10 @@ import org.junit.Test
+ class DownloaderTest {
+ 
+     @Test
+-    fun `parses the released FinaSU asset name`() {
++    fun `parses the released StarSU asset name`() {
+         assertEquals(
+             "0.1.0-dev1" to 32817,
+-            parseReleaseAssetName("FinaSU_v0.1.0-dev1_32817-release.apk"),
++            parseReleaseAssetName("StarSU_v0.1.0-dev1_32817-release.apk"),
+         )
+     }
+ 
+diff --git a/scripts/test_anykernel3_device.py b/scripts/test_anykernel3_device.py
+index ff916ff..bc11ffb 100644
+--- a/scripts/test_anykernel3_device.py
++++ b/scripts/test_anykernel3_device.py
+@@ -19,7 +19,7 @@ def main():
+         return subprocess.run(["adb", "-s", args.serial, *command],
+                               text=True, capture_output=True, timeout=60)
+ 
+-    package = adb("shell", "pm", "path", "me.yuki.fina")
++    package = adb("shell", "pm", "path", "com.kaer.starsu")
+     package.check_returncode()
+     base = package.stdout.strip().splitlines()[0].removeprefix("package:")
+     daemon = str(Path(base).parent / "lib/arm64/libksud.so")
+diff --git a/userspace/folkzygisk/zygiskd/src/root_impl/kernelsu.c b/userspace/folkzygisk/zygiskd/src/root_impl/kernelsu.c
+index 784ac2e..1486b66 100644
+--- a/userspace/folkzygisk/zygiskd/src/root_impl/kernelsu.c
++++ b/userspace/folkzygisk/zygiskd/src/root_impl/kernelsu.c
+@@ -14,6 +14,8 @@
+ #include "kernelsu.h"
+ 
+ const char *ksu_manager_pkgs[] = {
++  "com.kaer.starsu",
++  "com.kaer.starsu.pr",
+   "me.weishu.kernelsu",
+   "com.rifsxd.ksunext",
+ };
+diff --git a/userspace/ksud/build.rs b/userspace/ksud/build.rs
+index d9ed3ae..d73432b 100644
+--- a/userspace/ksud/build.rs
++++ b/userspace/ksud/build.rs
+@@ -310,6 +310,7 @@ fn main() {
+             (0, "0.0.0".to_string())
+         }
+     };
++    println!("cargo:rerun-if-env-changed=KSU_PACKAGE_NAME");
+     if env::var("KSU_PACKAGE_NAME").is_err() {
+         println!("cargo:rustc-env=KSU_PACKAGE_NAME=com.kaer.starsu");
+     }
