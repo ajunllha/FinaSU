@@ -8,7 +8,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -27,7 +31,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
@@ -162,33 +169,40 @@ private fun StackedFadeImage(
     }
 
     Box(modifier) {
-        // StarSU: fit the whole image width at the top so the text baked
-        // into the right side of the starry-sky art is fully visible and
-        // never cropped; the area below is filled with a blurred, darkened
-        // crop of the same image. Cards sit below the text band.
         @Composable
         fun Frame(frame: ImageBitmap, frameModifier: Modifier) {
             Box(frameModifier.fillMaxSize()) {
+                // StarSU: full-screen cover crop anchored left, so the text
+                // baked into the right side of the art is cropped fully out
+                // (no partial glyphs); the quote is overlaid as UI text.
                 Image(
                     bitmap = frame,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    alignment = BiasAlignment(horizontalBias = -1f, verticalBias = 0f),
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .blur(24.dp),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
-                )
-                Image(
-                    bitmap = frame,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, top = 120.dp)
+                ) {
+                    Text(
+                        text = "「我只是想要一颗真心，\n僅此而已，僅此。」",
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        lineHeight = 34.sp,
+                        fontFamily = FontFamily.Serif,
+                    )
+                    Text(
+                        text = "-Leosady-",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontFamily = FontFamily.Serif,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         shown?.let { frame -> Frame(frame, Modifier) }
