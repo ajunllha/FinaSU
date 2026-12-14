@@ -1,7 +1,6 @@
 package me.weishu.kernelsu.ui.screen.terminal
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,7 +37,7 @@ import me.weishu.kernelsu.ui.util.awaitRootShell
  * Output is shown on screen only; no log file is written.
  */
 @Composable
-fun TerminalPager(bottomInnerPadding: PaddingValues, isCurrentPage: Boolean) {
+fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var command by remember { mutableStateOf("") }
@@ -68,7 +68,7 @@ fun TerminalPager(bottomInnerPadding: PaddingValues, isCurrentPage: Boolean) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomInnerPadding.calculateBottomPadding() + 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomInnerPadding + 16.dp),
     ) {
         Text(
             text = stringResource(R.string.terminal_title),

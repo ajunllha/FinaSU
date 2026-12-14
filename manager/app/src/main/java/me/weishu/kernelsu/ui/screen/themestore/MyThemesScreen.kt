@@ -253,3 +253,10 @@ private fun MyThemeResults(
         }
     }
 }
+
+private fun searchContentPadding(bottomPadding: androidx.compose.ui.unit.Dp) = PaddingValues(
+    start = 16.dp,
+    end = 16.dp,
+    top = 8.dp,
+    bottom = 16.dp + bottomPadding,
+)
