@@ -296,25 +296,6 @@ val settingsSearchIndex: List<SettingsSearchEntry> = buildList {
         )
     )
     add(
-        SettingsCategory.APPEARANCE.page(
-            id = "appearance.theme_store",
-            titleRes = R.string.theme_store_title,
-            summaryRes = R.string.theme_store_subtitle,
-            icon = Icons.Filled.ShoppingBag,
-            route = Route.ThemeStore,
-            aliases = listOf("theme", "store", "fpt", "import"),
-        )
-    )
-    add(
-        SettingsCategory.APPEARANCE.row(
-            id = "appearance.theme_store_mode",
-            titleRes = R.string.settings_theme_store_mode,
-            summaryRes = R.string.settings_theme_store_mode_summary,
-            icon = Icons.Filled.Language,
-            aliases = listOf("browser", "compatibility", "compat", "webview"),
-        )
-    )
-    add(
         SettingsCategory.APPEARANCE.row(
             id = "appearance.launcher_icon",
             titleRes = R.string.settings_launcher_icon,

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhonelinkLock
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.SystemUpdateAlt
@@ -74,7 +73,6 @@ import me.weishu.kernelsu.data.model.LayoutVariant
 import me.weishu.kernelsu.data.model.NomountDriverState
 import me.weishu.kernelsu.data.model.SupportLinksStyle
 import me.weishu.kernelsu.data.model.UiSkin
-import me.weishu.kernelsu.data.themestore.ThemeStoreMode
 import me.weishu.kernelsu.ui.component.KsuIsValid
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import me.weishu.kernelsu.ui.component.folkMountWarningText
@@ -326,43 +324,6 @@ private fun AppearanceSettings(uiState: SettingsUiState, actions: SettingsScreen
                         )
                     }
                 }
-            }
-            add {
-                SettingsItem(
-                    onClick = actions.onOpenThemeStore,
-                    headlineContent = { Text(stringResource(id = R.string.theme_store_title)) },
-                    supportingContent = { Text(stringResource(id = R.string.theme_store_subtitle)) },
-                    leadingContent = { Icon(Icons.Filled.ShoppingBag, stringResource(id = R.string.theme_store_title)) },
-                    trailingContent = {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-                    }
-                )
-            }
-            add {
-                val storeModeValues = listOf(ThemeStoreMode.BUILTIN, ThemeStoreMode.COMPAT)
-                val storeModeItems = storeModeValues.map { mode ->
-                    stringResource(
-                        when (mode) {
-                            ThemeStoreMode.COMPAT -> R.string.theme_store_mode_compat
-                            else -> R.string.theme_store_mode_builtin
-                        }
-                    )
-                }
-                val selectedStoreMode =
-                    storeModeValues.indexOf(ThemeStoreMode.normalize(uiState.themeStoreMode))
-                        .coerceAtLeast(0)
-                SettingsDropdown(
-                    icon = Icons.Filled.Language,
-                    title = stringResource(id = R.string.settings_theme_store_mode),
-                    summary = stringResource(id = R.string.settings_theme_store_mode_summary),
-                    items = storeModeItems,
-                    selectedIndex = selectedStoreMode,
-                    onItemSelected = { index ->
-                        actions.onSetThemeStoreMode(
-                            storeModeValues.getOrElse(index) { ThemeStoreMode.BUILTIN }
-                        )
-                    }
-                )
             }
             add {
                 val launcherIconItems = LauncherIconUtils.styles.map { style ->

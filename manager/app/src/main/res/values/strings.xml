@@ -854,7 +854,7 @@
     <string name="theme_store_download_complete_message">\"%1$s\" is ready in My themes</string>
     <string name="theme_store_go_my_themes">Go to My themes</string>
     <string name="my_themes_refresh">Refresh</string>
-    <string name="settings_category_multimedia">Multimedia</string>
+    <string name="settings_category_multimedia">Music</string>
     <string name="settings_category_backup">Backup</string>
     <string name="backup_section_targets">Backup to</string>
     <string name="backup_section_content">What to back up</string>
