@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
@@ -55,8 +56,49 @@ internal fun WithWallpaperBackground(content: @Composable () -> Unit) {
     } else {
         null
     }
-    WallpaperBackgroundLayer(if (backdrop == null) Modifier else Modifier.couiBackdrop(backdrop))
-    CompositionLocalProvider(LocalCouiWallpaperBackdrop provides backdrop, content = content)
+    Box(modifier = Modifier.fillMaxSize()) {
+        WallpaperBackgroundLayer(if (backdrop == null) Modifier else Modifier.couiBackdrop(backdrop))
+        CompositionLocalProvider(LocalCouiWallpaperBackdrop provides backdrop, content = content)
+        // Quote sits above the content layer (below the page title) with
+        // no dim, so the full line stays clear of titles/cards. It has
+        // no clickable modifier, so touches pass through to controls.
+        if (WallpaperConfig.enabled || LocalThemePreview.current != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 24.dp, top = 176.dp)
+                    .zIndex(10f)
+            ) {
+                Text(
+                    text = "「我只是想要一颗真心，\n僅此而已，僅此。」",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    lineHeight = 34.sp,
+                    fontFamily = FontFamily.Serif,
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            blurRadius = 8f,
+                        )
+                    ),
+                )
+                Text(
+                    text = "-Leosady-",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontFamily = FontFamily.Serif,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            blurRadius = 8f,
+                        )
+                    ),
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -182,27 +224,6 @@ private fun StackedFadeImage(
                     alignment = BiasAlignment(horizontalBias = -1f, verticalBias = 0f),
                     modifier = Modifier.fillMaxSize(),
                 )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 24.dp, end = 24.dp, top = 120.dp)
-                ) {
-                    Text(
-                        text = "「我只是想要一颗真心，\n僅此而已，僅此。」",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        lineHeight = 34.sp,
-                        fontFamily = FontFamily.Serif,
-                    )
-                    Text(
-                        text = "-Leosady-",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontFamily = FontFamily.Serif,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
         }
         shown?.let { frame -> Frame(frame, Modifier) }

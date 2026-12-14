@@ -1123,7 +1123,7 @@
     <string name="auto_reinstall_apk_sha256">APK SHA-256 (optional)</string>
     <string name="auto_reinstall_cooldown">Cooldown (seconds)</string>
     <string name="auto_reinstall_applied">Deployed to /data/adb/starsu</string>
-    <string name="auto_reinstall_apply_failed">Deploy failed; check root permission</string>
+    <string name="auto_reinstall_apply_failed">Listener did not start; deploy failed, check root permission</string>
     <string name="auto_reinstall_deploy_path">Deploy path (default /data/adb)</string>
     <string name="auto_reinstall_deploy_path_invalid">Invalid deploy path: use an absolute path under /data, e.g. /data/adb</string>
     <string name="auto_reinstall_action">Trigger action</string>

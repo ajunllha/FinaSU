@@ -244,19 +244,35 @@ object AutoReinstall {
             commands.append("chmod 600 $deployDir/manager.apk && ")
             // Stop any previous listener (and its volume watcher).
             commands.append(
-                "[ -f /data/local/tmp/.starsu/listener.pid ] && kill \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null; " +
-                    "[ -f /data/local/tmp/.starsu/.volume_watcher.pid ] && kill \$(cat /data/local/tmp/.starsu/.volume_watcher.pid) 2>/dev/null; " +
-                    "pkill -f 'getevent -l' 2>/dev/null; " +
+                // Kill previous listener + watcher by pid file only
+                    // (never pkill -f: it matches this shell's own
+                    // command line and kills the deploy before the new
+                    // listener is started). pkill -P reaps their
+                    // getevent children by parent pid.
+                    "for f in listener.pid .volume_watcher.pid; do " +
+                    "[ -f /data/local/tmp/.starsu/\$f ] && { p=\$(cat /data/local/tmp/.starsu/\$f); " +
+                    "pkill -P \$p 2>/dev/null; kill \$p 2>/dev/null; }; done; " +
                     // Clear residual locks/state from a killed listener so
                     // the next trigger is not skipped as "in progress".
                     "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
                     "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
-                    "/data/local/tmp/.starsu/.volume_event; true"
+                    "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
+                    "/data/local/tmp/.starsu/.last_trigger; true"
             )
             if (!runRoot(commands.toString())) return@runCatching false
             if (config.enabled) {
                 prefs.edit().putBoolean("deployed", true).apply()
-                runRoot("setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & echo started")
+                // Start detached, then verify the listener actually stayed
+                // alive (pid file written + process exists) so a failed
+                // start surfaces as apply()=false instead of silently
+                // leaving the switch on with no listener running.
+                runRoot(
+                    "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
+                        "for i in 1 2 3 4 5; do sleep 1; " +
+                        "[ -f /data/local/tmp/.starsu/listener.pid ] && " +
+                        "kill -0 \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null && exit 0; " +
+                        "done; exit 1"
+                )
             } else {
                 // Switch off: stop listener (done above) and remove the
                 // deployment + boot script + residual state entirely.

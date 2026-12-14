@@ -366,7 +366,7 @@ main() {
         log "listener disabled in config, exiting"
         exit 0
     fi
-    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE"
+    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE" "$VOLUME_EVENT_FILE.read"
     echo $$ > "$PID_FILE"
     touch "$GALLERY_MARKER"
     log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY mode=$CONDITION_MODE)"
@@ -381,9 +381,11 @@ main() {
         now_s="$(now_epoch)"
         volume_fired=0
         # Drain volume events: multi-press counting + long-press timing.
-        if [ -f "$VOLUME_EVENT_FILE" ]; then
-            events="$(cat "$VOLUME_EVENT_FILE" 2>/dev/null)"
-            rm -f "$VOLUME_EVENT_FILE"
+        # Atomically claim pending events (mv) so appends racing the
+        # read land in a fresh file instead of being deleted unread.
+        if [ -f "$VOLUME_EVENT_FILE" ] && mv "$VOLUME_EVENT_FILE" "$VOLUME_EVENT_FILE.read" 2>/dev/null; then
+            events="$(cat "$VOLUME_EVENT_FILE.read" 2>/dev/null)"
+            rm -f "$VOLUME_EVENT_FILE.read"
             old_ifs="$IFS"
             IFS='
 '
