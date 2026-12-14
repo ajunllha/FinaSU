@@ -785,6 +785,7 @@ fun BehaviorCategoryContent(uiState: SettingsUiState, actions: SettingsScreenAct
 
 @Composable
 fun FunctionCategoryContent(uiState: SettingsUiState, actions: SettingsScreenActions) {
+    AutoReinstallSettingsSection()
     KsuIsValid {
         if (uiState.externalFeatureChanges.isNotEmpty()) {
             SettingsColumn(

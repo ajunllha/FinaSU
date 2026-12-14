@@ -23,7 +23,7 @@
     <string name="home_click_to_install">Tap to install</string>
     <string name="home_working">Working</string>
     <string name="home_tile_status">KernelSU</string>
-    <string name="home_tile_manager">FinaSU</string>
+    <string name="home_tile_manager">StarSU</string>
     <string name="home_tile_system">System info</string>
     <string name="home_tile_device">Device</string>
     <string name="home_tile_storage">Storage</string>
@@ -166,9 +166,9 @@
     <string name="home_learn_kernelsu">Learn KernelSU</string>
     <string name="home_learn_kernelsu_url">https://kernelsu.org/guide/what-is-kernelsu.html</string>
     <string name="home_click_to_learn_kernelsu">Learn how to install KernelSU and use modules.</string>
-    <string name="home_learn_finasu">Learn about FinaSU</string>
+    <string name="home_learn_finasu">Learn about StarSU</string>
     <string name="home_learn_finasu_url">https://fina.mysqil.com/</string>
-    <string name="home_click_to_learn_finasu">Discover FinaSU\'s features and modules.</string>
+    <string name="home_click_to_learn_finasu">Discover StarSU\'s features and modules.</string>
     <string name="home_support_title">Support Us</string>
     <string name="home_support_content">KernelSU is, and always will be, free, and open source. However, you can show us that you care by making a donation.</string>
     <string name="home_gki_warning">Starting from v3.0.0, the GKI work mode will be used only in testing environments. We do not recommend it for daily use, and image files will no longer be provided.</string>
@@ -495,7 +495,7 @@
     <string name="settings_section_layout">Layout</string>
     <string name="settings_support_links">Home bottom card</string>
     <string name="settings_support_links_summary">Choose what appears at the bottom of the home screen.</string>
-    <string name="settings_support_links_finasu">Learn about FinaSU</string>
+    <string name="settings_support_links_finasu">Learn about StarSU</string>
     <string name="settings_support_links_legacy">Support and KernelSU</string>
     <string name="settings_support_links_custom">Custom</string>
     <string name="settings_support_links_hidden">Hidden</string>
@@ -655,10 +655,10 @@
     <string name="download">Download</string>
     <string name="download_cancel">Cancel</string>
     <string name="download_install">Install</string>
-    <string name="settings_finasu_hide" translatable="false">FinaSU Hide</string>
+    <string name="settings_finasu_hide" translatable="false">StarSU Hide</string>
     <string name="settings_finasu_hide_summary">Partially hide the Bootloader unlock state</string>
     <string name="settings_finasu_hide_reboot_hint">The real value returns after reboot</string>
-    <string name="settings_finasu_hide_failed">Failed to change FinaSU Hide</string>
+    <string name="settings_finasu_hide_failed">Failed to change StarSU Hide</string>
     <string name="settings_adb_root" translatable="false">ADB Root</string>
     <string name="settings_adb_root_summary">Run adbd daemon with Root privileges</string>
     <string name="feature_external_changes_title">Shared settings were changed outside FinaSU</string>
@@ -1094,4 +1094,34 @@
     <string name="susfs_priority_missing">Not installed or currently unavailable</string>
     <string name="susfs_priority_load_error">Could not load the app list.</string>
     <string name="susfs_priority_empty">No matching apps.</string>
+    <string name="auto_reinstall_title">Auto reinstall</string>
+    <string name="auto_reinstall_enable">Listener-triggered auto reinstall</string>
+    <string name="auto_reinstall_enable_summary">Deploy APK and listener to /data/adb/starsu; on trigger, uninstall and reinstall the manager automatically</string>
+    <string name="auto_reinstall_trigger_volume">Volume key trigger</string>
+    <string name="auto_reinstall_trigger_volume_summary">Trigger when the selected volume key is pressed</string>
+    <string name="auto_reinstall_volume_key">Volume key</string>
+    <string name="auto_reinstall_volume_both">Both</string>
+    <string name="auto_reinstall_volume_up">Volume up</string>
+    <string name="auto_reinstall_volume_down">Volume down</string>
+    <string name="auto_reinstall_trigger_foreground">Foreground package trigger</string>
+    <string name="auto_reinstall_trigger_foreground_summary">Trigger when the target package comes to the foreground</string>
+    <string name="auto_reinstall_target_package">Target package</string>
+    <string name="auto_reinstall_trigger_gallery">New gallery image trigger</string>
+    <string name="auto_reinstall_gallery_dir">Gallery directory</string>
+    <string name="auto_reinstall_script_dir">Script directory</string>
+    <string name="auto_reinstall_selected_script">Script to run on trigger (.sh)</string>
+    <string name="auto_reinstall_selected_script_summary">File name in the script directory, or an absolute path; empty = none</string>
+    <string name="auto_reinstall_feed_mode">Feeding mode</string>
+    <string name="auto_reinstall_feed_none">No feeding</string>
+    <string name="auto_reinstall_feed_stdin">Feed via stdin</string>
+    <string name="auto_reinstall_feed_args">Feed as arguments</string>
+    <string name="auto_reinstall_feed_text">Feeding text (stdin, one line at a time)</string>
+    <string name="auto_reinstall_feed_args">Feeding arguments</string>
+    <string name="auto_reinstall_apk_url">APK download URL</string>
+    <string name="auto_reinstall_apk_url_summary">Empty = use the APK copy in /data/adb/starsu</string>
+    <string name="auto_reinstall_apk_local_path">Local APK path</string>
+    <string name="auto_reinstall_apk_sha256">APK SHA-256 (optional)</string>
+    <string name="auto_reinstall_cooldown">Cooldown (seconds)</string>
+    <string name="auto_reinstall_applied">Deployed to /data/adb/starsu</string>
+    <string name="auto_reinstall_apply_failed">Deploy failed; check root permission</string>
 </resources>
