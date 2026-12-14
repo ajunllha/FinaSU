@@ -1121,4 +1121,11 @@
     <string name="auto_reinstall_apply_failed">部署失败，请检查 root 权限</string>
     <string name="auto_reinstall_deploy_path">部署路径（默认 /data/adb）</string>
     <string name="auto_reinstall_deploy_path_invalid">部署路径不合法：请填 /data 下的绝对路径，如 /data/adb</string>
+    <string name="auto_reinstall_action">触发动作</string>
+    <string name="auto_reinstall_action_reinstall">卸载并重装 StarSU 自己</string>
+    <string name="auto_reinstall_action_uninstall">只卸载自己</string>
+    <string name="auto_reinstall_action_install_apk">安装指定 APK</string>
+    <string name="auto_reinstall_action_run_script">执行选定的 sh 脚本</string>
+    <string name="auto_reinstall_action_custom">自定义 shell 命令</string>
+    <string name="auto_reinstall_custom_command">自定义 shell 命令</string>
 </resources>

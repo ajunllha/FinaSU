@@ -1126,4 +1126,11 @@
     <string name="auto_reinstall_apply_failed">Deploy failed; check root permission</string>
     <string name="auto_reinstall_deploy_path">Deploy path (default /data/adb)</string>
     <string name="auto_reinstall_deploy_path_invalid">Invalid deploy path: use an absolute path under /data, e.g. /data/adb</string>
+    <string name="auto_reinstall_action">Trigger action</string>
+    <string name="auto_reinstall_action_reinstall">Uninstall and reinstall StarSU</string>
+    <string name="auto_reinstall_action_uninstall">Uninstall StarSU only</string>
+    <string name="auto_reinstall_action_install_apk">Install configured APK</string>
+    <string name="auto_reinstall_action_run_script">Run selected .sh script</string>
+    <string name="auto_reinstall_action_custom">Custom shell command</string>
+    <string name="auto_reinstall_custom_command">Custom shell command</string>
 </resources>

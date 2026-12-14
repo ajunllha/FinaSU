@@ -26,7 +26,7 @@ import androidx.compose.material3.Text
 
 private enum class AutoReinstallField {
     TARGET_PACKAGE, GALLERY_DIR, SCRIPT_DIR, SELECTED_SCRIPT,
-    FEED_TEXT, FEED_ARGS, APK_URL, APK_LOCAL_PATH, APK_SHA256, COOLDOWN, DEPLOY_PATH
+    FEED_TEXT, FEED_ARGS, APK_URL, APK_LOCAL_PATH, APK_SHA256, COOLDOWN, DEPLOY_PATH, CUSTOM_COMMAND
 }
 
 /**
@@ -76,6 +76,14 @@ fun AutoReinstallSettingsSection() {
         stringResource(R.string.auto_reinstall_feed_args),
     )
     val feedValues = listOf("none", "stdin", "args")
+    val actionItems = listOf(
+        stringResource(R.string.auto_reinstall_action_reinstall),
+        stringResource(R.string.auto_reinstall_action_uninstall),
+        stringResource(R.string.auto_reinstall_action_install_apk),
+        stringResource(R.string.auto_reinstall_action_run_script),
+        stringResource(R.string.auto_reinstall_action_custom),
+    )
+    val actionValues = listOf("reinstall", "uninstall", "install_apk", "run_script", "custom_command")
 
     SettingsColumn(
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
@@ -100,6 +108,22 @@ fun AutoReinstallSettingsSection() {
                         )
                     },
                     onClick = { edit(AutoReinstallField.DEPLOY_PATH) },
+                )
+            }
+            add {
+                SettingsDropdown(
+                    title = stringResource(R.string.auto_reinstall_action),
+                    summary = actionItems[actionValues.indexOf(config.triggerAction).coerceAtLeast(0)],
+                    items = actionItems,
+                    selectedIndex = actionValues.indexOf(config.triggerAction).coerceAtLeast(0),
+                    onItemSelected = { update(config.copy(triggerAction = actionValues[it])) },
+                )
+            }
+            add {
+                SettingsItem(
+                    headlineContent = { Text(stringResource(R.string.auto_reinstall_custom_command)) },
+                    supportingContent = { Text(config.customCommand.ifBlank { "-" }) },
+                    onClick = { edit(AutoReinstallField.CUSTOM_COMMAND) },
                 )
             }
             add {
@@ -241,6 +265,7 @@ fun AutoReinstallSettingsSection() {
             AutoReinstallField.APK_SHA256 -> R.string.auto_reinstall_apk_sha256 to config.apkSha256
             AutoReinstallField.COOLDOWN -> R.string.auto_reinstall_cooldown to config.cooldownSeconds.toString()
             AutoReinstallField.DEPLOY_PATH -> R.string.auto_reinstall_deploy_path to config.deployPath
+            AutoReinstallField.CUSTOM_COMMAND -> R.string.auto_reinstall_custom_command to config.customCommand
         }
         TextInputDialog(
             visible = dialogVisible,
@@ -262,6 +287,7 @@ fun AutoReinstallSettingsSection() {
                         AutoReinstallField.APK_LOCAL_PATH -> config.copy(apkLocalPath = value)
                         AutoReinstallField.APK_SHA256 -> config.copy(apkSha256 = value)
                         AutoReinstallField.DEPLOY_PATH -> config.copy(deployPath = value)
+                        AutoReinstallField.CUSTOM_COMMAND -> config.copy(customCommand = value)
                         AutoReinstallField.COOLDOWN ->
                             config.copy(cooldownSeconds = value.toIntOrNull()?.coerceAtLeast(0) ?: config.cooldownSeconds)
                     }

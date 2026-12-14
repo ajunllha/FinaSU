@@ -1,41 +1,19 @@
 #!/system/bin/sh
 # StarSU listener + auto-reinstall helper.
 # Deployed by the manager to /data/adb/starsu/ so it keeps running after the
-# manager app itself is uninstalled. Configuration lives in config.sh next to
-# this script and is rewritten by the manager whenever settings change.
+# manager app itself is uninstalled. Configuration is injected into this
+# script by the manager; the deploy directory holds only script + APK.
 
 BASE_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -n "$BASE_DIR" ] || BASE_DIR="/data/adb/starsu"
-CONFIG_FILE="$BASE_DIR/config.sh"
-LOCK_DIR="$BASE_DIR/.reinstall.lock"
-PID_FILE="$BASE_DIR/listener.pid"
-LAST_TRIGGER_FILE="$BASE_DIR/.last_trigger"
-GALLERY_MARKER="$BASE_DIR/.gallery_marker"
-VOLUME_EVENT_FILE="$BASE_DIR/.volume_event"
+STATE_DIR="/data/local/tmp/.starsu"
+LOCK_DIR="$STATE_DIR/.reinstall.lock"
+PID_FILE="$STATE_DIR/listener.pid"
+LAST_TRIGGER_FILE="$STATE_DIR/.last_trigger"
+GALLERY_MARKER="$STATE_DIR/.gallery_marker"
+VOLUME_EVENT_FILE="$STATE_DIR/.volume_event"
 
-# Defaults, overridden by config.sh.
-MANAGER_PACKAGE="me.yuki.fina"
-ENABLED=0
-TRIGGER_VOLUME=0
-VOLUME_KEY="both"
-TRIGGER_FOREGROUND=0
-TARGET_PACKAGE=""
-TRIGGER_GALLERY=0
-GALLERY_DIR="/sdcard/DCIM/Camera"
-SCRIPT_DIR="/sdcard/scripts"
-SELECTED_SCRIPT=""
-FEED_MODE="none"
-FEED_TEXT=""
-FEED_ARGS=""
-FEED_DELAY=0
-APK_URL=""
-APK_LOCAL_PATH=""
-APK_SHA256=""
-COOLDOWN_SECONDS=60
-POLL_SECONDS=2
-
-# shellcheck disable=SC1090
-[ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
+# __STARSU_CONFIG__
 
 # No log file is written; status is shown in the manager UI only.
 log() {
@@ -128,8 +106,8 @@ prepare_apk() {
 backup_manager_data() {
     data_dir="/data/data/$MANAGER_PACKAGE"
     [ -d "$data_dir" ] || return 0
-    rm -rf "$BASE_DIR/backup"
-    mkdir -p "$BASE_DIR/backup"
+    rm -rf "$STATE_DIR/backup"
+    mkdir -p "$STATE_DIR/backup"
     for sub in shared_prefs files databases; do
         if [ -d "$data_dir/$sub" ]; then
             cp -a "$data_dir/$sub" "$BASE_DIR/backup/" 2>/dev/null
@@ -140,7 +118,7 @@ backup_manager_data() {
 
 restore_manager_data() {
     data_dir="/data/data/$MANAGER_PACKAGE"
-    [ -d "$BASE_DIR/backup" ] || return 0
+    [ -d "$STATE_DIR/backup" ] || return 0
     uid="$(dumpsys package "$MANAGER_PACKAGE" 2>/dev/null | grep -m1 'userId=' | sed 's/.*userId=\([0-9]*\).*/\1/')"
     [ -n "$uid" ] || return 0
     am force-stop "$MANAGER_PACKAGE" >/dev/null 2>&1
@@ -153,6 +131,12 @@ restore_manager_data() {
     chown -R "$uid:$uid" "$data_dir" 2>/dev/null
     restorecon -R "$data_dir" >/dev/null 2>&1
     log "manager data restored (uid=$uid)"
+}
+
+install_configured_apk() {
+    if prepare_apk; then
+        pm install -r "$BASE_DIR/manager.apk" >/dev/null 2>&1
+    fi
 }
 
 reinstall_manager() {
@@ -210,8 +194,24 @@ on_trigger() {
     fi
     echo "$now" > "$LAST_TRIGGER_FILE"
     log "triggered by $reason"
-    run_user_script
-    reinstall_manager
+    case "$TRIGGER_ACTION" in
+        uninstall)
+            backup_manager_data
+            pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+            ;;
+        install_apk)
+            install_configured_apk
+            ;;
+        run_script)
+            run_user_script
+            ;;
+        custom_command)
+            [ -n "$CUSTOM_COMMAND" ] && sh -c "$CUSTOM_COMMAND" >/dev/null 2>&1
+            ;;
+        *)
+            reinstall_manager
+            ;;
+    esac
     # Refresh the gallery baseline so the same picture does not retrigger.
     touch "$GALLERY_MARKER"
 }
@@ -245,11 +245,11 @@ start_volume_watcher() {
             esac
         done
     ) &
-    echo $! > "$BASE_DIR/.volume_watcher.pid"
+    echo $! > "$STATE_DIR/.volume_watcher.pid"
 }
 
 main() {
-    mkdir -p "$BASE_DIR"
+    mkdir -p "$STATE_DIR"
     if [ "$ENABLED" != "1" ]; then
         log "listener disabled in config, exiting"
         exit 0
@@ -260,13 +260,6 @@ main() {
     start_volume_watcher
     was_foreground=0
     while true; do
-        # Reload config so toggling the feature off stops the listener.
-        # shellcheck disable=SC1090
-        [ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
-        if [ "$ENABLED" != "1" ]; then
-            log "listener disabled, exiting"
-            break
-        fi
         if [ -f "$VOLUME_EVENT_FILE" ]; then
             rm -f "$VOLUME_EVENT_FILE"
             on_trigger "volume-key"
@@ -291,7 +284,7 @@ main() {
 
 # Allow `listener.sh reinstall` for a manual one-shot reinstall.
 if [ "$1" = "reinstall" ]; then
-    mkdir -p "$BASE_DIR"
+    mkdir -p "$STATE_DIR"
     on_trigger "manual"
     exit $?
 fi
