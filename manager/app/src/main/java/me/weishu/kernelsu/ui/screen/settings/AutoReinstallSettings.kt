@@ -211,7 +211,7 @@ fun AutoReinstallSettingsSection() {
             }
             add {
                 SettingsItem(
-                    headlineContent = { Text(stringResource(R.string.auto_reinstall_feed_args)) },
+                    headlineContent = { Text(stringResource(R.string.auto_reinstall_feed_args_label)) },
                     supportingContent = { Text(config.feedArgs.ifBlank { "-" }) },
                     onClick = { edit(AutoReinstallField.FEED_ARGS) },
                 )
@@ -259,7 +259,7 @@ fun AutoReinstallSettingsSection() {
             AutoReinstallField.SCRIPT_DIR -> R.string.auto_reinstall_script_dir to config.scriptDir
             AutoReinstallField.SELECTED_SCRIPT -> R.string.auto_reinstall_selected_script to config.selectedScript
             AutoReinstallField.FEED_TEXT -> R.string.auto_reinstall_feed_text to config.feedText
-            AutoReinstallField.FEED_ARGS -> R.string.auto_reinstall_feed_args to config.feedArgs
+            AutoReinstallField.FEED_ARGS -> R.string.auto_reinstall_feed_args_label to config.feedArgs
             AutoReinstallField.APK_URL -> R.string.auto_reinstall_apk_url to config.apkUrl
             AutoReinstallField.APK_LOCAL_PATH -> R.string.auto_reinstall_apk_local_path to config.apkLocalPath
             AutoReinstallField.APK_SHA256 -> R.string.auto_reinstall_apk_sha256 to config.apkSha256
