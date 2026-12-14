@@ -1116,7 +1116,7 @@
     <string name="auto_reinstall_feed_stdin">Feed via stdin</string>
     <string name="auto_reinstall_feed_args">Feed as arguments</string>
     <string name="auto_reinstall_feed_text">Feeding text (stdin, one line at a time)</string>
-    <string name="auto_reinstall_feed_args">Feeding arguments</string>
+    <string name="auto_reinstall_feed_args_label">Feeding arguments</string>
     <string name="auto_reinstall_apk_url">APK download URL</string>
     <string name="auto_reinstall_apk_url_summary">Empty = use the APK copy in /data/adb/starsu</string>
     <string name="auto_reinstall_apk_local_path">Local APK path</string>
