@@ -26,7 +26,7 @@ import androidx.compose.material3.Text
 
 private enum class AutoReinstallField {
     TARGET_PACKAGE, GALLERY_DIR, SCRIPT_DIR, SELECTED_SCRIPT,
-    FEED_TEXT, FEED_ARGS, APK_URL, APK_LOCAL_PATH, APK_SHA256, COOLDOWN
+    FEED_TEXT, FEED_ARGS, APK_URL, APK_LOCAL_PATH, APK_SHA256, COOLDOWN, DEPLOY_PATH
 }
 
 /**
@@ -44,7 +44,13 @@ fun AutoReinstallSettingsSection() {
     val appliedText = stringResource(R.string.auto_reinstall_applied)
     val failedText = stringResource(R.string.auto_reinstall_apply_failed)
 
+    val invalidPathText = stringResource(R.string.auto_reinstall_deploy_path_invalid)
+
     fun update(newConfig: AutoReinstall.Config) {
+        if (!AutoReinstall.isValidDeployPath(newConfig.deployPath)) {
+            Toast.makeText(context, invalidPathText, Toast.LENGTH_LONG).show()
+            return
+        }
         config = newConfig
         AutoReinstall.save(context, newConfig)
         scope.launch {
@@ -82,6 +88,18 @@ fun AutoReinstallSettingsSection() {
                     summary = stringResource(R.string.auto_reinstall_enable_summary),
                     checked = config.enabled,
                     onCheckedChange = { update(config.copy(enabled = it)) },
+                )
+            }
+            add {
+                SettingsItem(
+                    headlineContent = { Text(stringResource(R.string.auto_reinstall_deploy_path)) },
+                    supportingContent = {
+                        Text(
+                            AutoReinstall.deployDir(config) +
+                                if (config.enabled) " · ON" else " · OFF"
+                        )
+                    },
+                    onClick = { edit(AutoReinstallField.DEPLOY_PATH) },
                 )
             }
             add {
@@ -222,6 +240,7 @@ fun AutoReinstallSettingsSection() {
             AutoReinstallField.APK_LOCAL_PATH -> R.string.auto_reinstall_apk_local_path to config.apkLocalPath
             AutoReinstallField.APK_SHA256 -> R.string.auto_reinstall_apk_sha256 to config.apkSha256
             AutoReinstallField.COOLDOWN -> R.string.auto_reinstall_cooldown to config.cooldownSeconds.toString()
+            AutoReinstallField.DEPLOY_PATH -> R.string.auto_reinstall_deploy_path to config.deployPath
         }
         TextInputDialog(
             visible = dialogVisible,
@@ -242,6 +261,7 @@ fun AutoReinstallSettingsSection() {
                         AutoReinstallField.APK_URL -> config.copy(apkUrl = value)
                         AutoReinstallField.APK_LOCAL_PATH -> config.copy(apkLocalPath = value)
                         AutoReinstallField.APK_SHA256 -> config.copy(apkSha256 = value)
+                        AutoReinstallField.DEPLOY_PATH -> config.copy(deployPath = value)
                         AutoReinstallField.COOLDOWN ->
                             config.copy(cooldownSeconds = value.toIntOrNull()?.coerceAtLeast(0) ?: config.cooldownSeconds)
                     }

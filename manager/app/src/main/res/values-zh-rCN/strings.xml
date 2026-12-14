@@ -1119,4 +1119,6 @@
     <string name="auto_reinstall_cooldown">冷却时间（秒）</string>
     <string name="auto_reinstall_applied">已部署到 /data/adb/starsu</string>
     <string name="auto_reinstall_apply_failed">部署失败，请检查 root 权限</string>
+    <string name="auto_reinstall_deploy_path">部署路径（默认 /data/adb）</string>
+    <string name="auto_reinstall_deploy_path_invalid">部署路径不合法：请填 /data 下的绝对路径，如 /data/adb</string>
 </resources>

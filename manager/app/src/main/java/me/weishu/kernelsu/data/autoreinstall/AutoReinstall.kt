@@ -26,7 +26,20 @@ import java.io.File
 object AutoReinstall {
 
     private const val TAG = "AutoReinstall"
-    const val DEPLOY_DIR = "/data/adb/starsu"
+    const val DEFAULT_DEPLOY_PATH = "/data/adb"
+
+    /** Directory that holds the APK copy, listener, config and backup. */
+    fun deployDir(config: Config): String {
+        val base = config.deployPath.trim().trimEnd('/')
+        return if (base.endsWith("/starsu")) base else "$base/starsu"
+    }
+
+    /** Only root-accessible absolute paths under /data are accepted. */
+    fun isValidDeployPath(path: String): Boolean {
+        val p = path.trim()
+        return p.startsWith("/data/") && !p.contains("..") &&
+            p.none { it.isWhitespace() || it == '\'' || it == '"' || it == ';' || it == '&' || it == '|' || it == '$' || it == '`' }
+    }
     private const val BOOT_SCRIPT = "/data/adb/service.d/starsu-listener.sh"
     private const val PREFS = "auto_reinstall"
 
@@ -48,6 +61,7 @@ object AutoReinstall {
         val apkLocalPath: String = "",
         val apkSha256: String = "",
         val cooldownSeconds: Int = 60,
+        val deployPath: String = DEFAULT_DEPLOY_PATH,
     )
 
     fun load(context: Context): Config {
@@ -70,6 +84,7 @@ object AutoReinstall {
             apkLocalPath = p.getString("apk_local_path", "") ?: "",
             apkSha256 = p.getString("apk_sha256", "") ?: "",
             cooldownSeconds = p.getInt("cooldown", 60),
+            deployPath = p.getString("deploy_path", DEFAULT_DEPLOY_PATH) ?: DEFAULT_DEPLOY_PATH,
         )
     }
 
@@ -92,6 +107,7 @@ object AutoReinstall {
             .putString("apk_local_path", config.apkLocalPath)
             .putString("apk_sha256", config.apkSha256)
             .putInt("cooldown", config.cooldownSeconds)
+            .putString("deploy_path", config.deployPath)
             .apply()
     }
 
@@ -125,10 +141,10 @@ object AutoReinstall {
         }
     }
 
-    private val bootScript = """
+    private fun bootScript(deployDir: String) = """
         #!/system/bin/sh
         # StarSU auto-reinstall listener: restart after boot while enabled.
-        BASE_DIR="$DEPLOY_DIR"
+        BASE_DIR="$deployDir"
         [ -f "${'$'}BASE_DIR/config.sh" ] || exit 0
         grep -q '^ENABLED=1' "${'$'}BASE_DIR/config.sh" || exit 0
         # Wait for /sdcard to be ready for gallery/script triggers.
@@ -155,6 +171,11 @@ object AutoReinstall {
      * Safe to call after every manager update to refresh the APK copy.
      */
     suspend fun apply(context: Context, config: Config): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidDeployPath(config.deployPath)) {
+            Log.w(TAG, "invalid deploy path: ${config.deployPath}")
+            return@withContext false
+        }
+        val deployDir = deployDir(config)
         runCatching {
             val staging = File(context.cacheDir, "starsu-deploy").apply {
                 deleteRecursively()
@@ -164,31 +185,39 @@ object AutoReinstall {
             context.assets.open("starsu/listener.sh").use { input ->
                 File(staging, "listener.sh").outputStream().use { input.copyTo(it) }
             }
-            File(staging, "boot.sh").writeText(bootScript)
+            File(staging, "boot.sh").writeText(bootScript(deployDir))
 
             val appInfo = context.applicationInfo
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val previousDir = prefs.getString("last_deploy_dir", null)
+            if (previousDir != null && previousDir != deployDir) {
+                runRoot(
+                    "[ -f ${shellQuote(previousDir)}/listener.pid ] && kill \$(cat ${shellQuote(previousDir)}/listener.pid) 2>/dev/null; true"
+                )
+            }
+            prefs.edit().putString("last_deploy_dir", deployDir).apply()
             val commands = StringBuilder()
-            commands.append("mkdir -p $DEPLOY_DIR /data/adb/service.d && ")
-            commands.append("cp ${shellQuote(staging.absolutePath)}/config.sh $DEPLOY_DIR/config.sh && ")
-            commands.append("cp ${shellQuote(staging.absolutePath)}/listener.sh $DEPLOY_DIR/listener.sh && ")
+            commands.append("mkdir -p $deployDir /data/adb/service.d && ")
+            commands.append("cp ${shellQuote(staging.absolutePath)}/config.sh $deployDir/config.sh && ")
+            commands.append("cp ${shellQuote(staging.absolutePath)}/listener.sh $deployDir/listener.sh && ")
             commands.append("cp ${shellQuote(staging.absolutePath)}/boot.sh $BOOT_SCRIPT && ")
             // Keep the deployed APK in sync with the installed manager.
-            commands.append("cp ${shellQuote(appInfo.sourceDir)} $DEPLOY_DIR/manager.apk && ")
-            commands.append("rm -f $DEPLOY_DIR/split_*.apk && ")
+            commands.append("cp ${shellQuote(appInfo.sourceDir)} $deployDir/manager.apk && ")
+            commands.append("rm -f $deployDir/split_*.apk && ")
             appInfo.splitSourceDirs?.forEachIndexed { index, split ->
-                commands.append("cp ${shellQuote(split)} $DEPLOY_DIR/split_$index.apk && ")
+                commands.append("cp ${shellQuote(split)} $deployDir/split_$index.apk && ")
             }
-            commands.append("chmod 700 $DEPLOY_DIR/listener.sh $BOOT_SCRIPT && ")
-            commands.append("chmod 600 $DEPLOY_DIR/config.sh $DEPLOY_DIR/manager.apk && ")
+            commands.append("chmod 700 $deployDir/listener.sh $BOOT_SCRIPT && ")
+            commands.append("chmod 600 $deployDir/config.sh $deployDir/manager.apk && ")
             // Stop any previous listener (and its volume watcher).
             commands.append(
-                "[ -f $DEPLOY_DIR/listener.pid ] && kill \$(cat $DEPLOY_DIR/listener.pid) 2>/dev/null; " +
-                    "[ -f $DEPLOY_DIR/.volume_watcher.pid ] && kill \$(cat $DEPLOY_DIR/.volume_watcher.pid) 2>/dev/null; " +
+                "[ -f $deployDir/listener.pid ] && kill \$(cat $deployDir/listener.pid) 2>/dev/null; " +
+                    "[ -f $deployDir/.volume_watcher.pid ] && kill \$(cat $deployDir/.volume_watcher.pid) 2>/dev/null; " +
                     "pkill -f 'getevent -l' 2>/dev/null; true"
             )
             if (!runRoot(commands.toString())) return@runCatching false
             if (config.enabled) {
-                runRoot("nohup sh $DEPLOY_DIR/listener.sh >/dev/null 2>&1 & echo started")
+                runRoot("nohup sh $deployDir/listener.sh >/dev/null 2>&1 & echo started")
             } else {
                 true
             }

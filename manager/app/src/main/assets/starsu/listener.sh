@@ -4,9 +4,9 @@
 # manager app itself is uninstalled. Configuration lives in config.sh next to
 # this script and is rewritten by the manager whenever settings change.
 
-BASE_DIR="/data/adb/starsu"
+BASE_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+[ -n "$BASE_DIR" ] || BASE_DIR="/data/adb/starsu"
 CONFIG_FILE="$BASE_DIR/config.sh"
-LOG_FILE="$BASE_DIR/listener.log"
 LOCK_DIR="$BASE_DIR/.reinstall.lock"
 PID_FILE="$BASE_DIR/listener.pid"
 LAST_TRIGGER_FILE="$BASE_DIR/.last_trigger"
@@ -37,8 +37,9 @@ POLL_SECONDS=2
 # shellcheck disable=SC1090
 [ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
 
+# No log file is written; status is shown in the manager UI only.
 log() {
-    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG_FILE"
+    :
 }
 
 now_epoch() {
@@ -66,15 +67,15 @@ run_user_script() {
             printf '%s\n' "$FEED_TEXT" | while IFS= read -r line; do
                 printf '%s\n' "$line"
                 [ "$FEED_DELAY" -gt 0 ] 2>/dev/null && sleep "$FEED_DELAY"
-            done | sh "$script_path" >> "$LOG_FILE" 2>&1
+            done | sh "$script_path" >/dev/null 2>&1
             ;;
         args)
             # Intentional word splitting: FEED_ARGS is a space separated list.
             # shellcheck disable=SC2086
-            sh "$script_path" $FEED_ARGS >> "$LOG_FILE" 2>&1
+            sh "$script_path" $FEED_ARGS >/dev/null 2>&1
             ;;
         *)
-            sh "$script_path" >> "$LOG_FILE" 2>&1 < /dev/null
+            sh "$script_path" >/dev/null 2>&1 < /dev/null
             ;;
     esac
     log "user script finished"
@@ -99,9 +100,9 @@ prepare_apk() {
         tmp_apk="$BASE_DIR/manager.apk.new"
         log "downloading manager apk from configured url"
         if command -v curl >/dev/null 2>&1; then
-            curl -fL --connect-timeout 15 -o "$tmp_apk" "$APK_URL" >> "$LOG_FILE" 2>&1
+            curl -fL --connect-timeout 15 -o "$tmp_apk" "$APK_URL" >/dev/null 2>&1
         else
-            wget -O "$tmp_apk" "$APK_URL" >> "$LOG_FILE" 2>&1
+            wget -O "$tmp_apk" "$APK_URL" >/dev/null 2>&1
         fi
         if [ ! -s "$tmp_apk" ]; then
             log "download failed, keeping deployed apk"
@@ -172,7 +173,7 @@ reinstall_manager() {
 
     backup_manager_data
     log "uninstalling $MANAGER_PACKAGE"
-    pm uninstall "$MANAGER_PACKAGE" >> "$LOG_FILE" 2>&1
+    pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
 
     # Split APKs were deployed alongside the base APK when present.
     set -- "$BASE_DIR/manager.apk"
@@ -181,10 +182,10 @@ reinstall_manager() {
     done
     if [ "$#" -gt 1 ]; then
         log "installing manager (base + $(( $# - 1 )) splits)"
-        pm install-multiple -r "$@" >> "$LOG_FILE" 2>&1
+        pm install-multiple -r "$@" >/dev/null 2>&1
     else
         log "installing manager from $BASE_DIR/manager.apk"
-        pm install -r "$BASE_DIR/manager.apk" >> "$LOG_FILE" 2>&1
+        pm install -r "$BASE_DIR/manager.apk" >/dev/null 2>&1
     fi
 
     if pm path "$MANAGER_PACKAGE" >/dev/null 2>&1; then
