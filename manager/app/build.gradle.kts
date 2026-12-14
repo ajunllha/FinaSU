@@ -2,6 +2,7 @@
 
 import com.google.protobuf.gradle.id
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -217,14 +218,14 @@ val decodeStarSuIcons by tasks.registering {
         target.mkdirs()
         starSuIconDir.asFile.listFiles { f -> f.name.endsWith(".png.b64") }?.forEach { encoded ->
             val name = encoded.name.removeSuffix(".b64")
-            val bytes = java.util.Base64.getMimeDecoder().decode(encoded.readText())
+            val bytes = Base64.getMimeDecoder().decode(encoded.readText())
             target.resolve(name).writeBytes(bytes)
         }
         val assetTarget = starSuAssetsDir.get().dir("starsu-bg").asFile
         assetTarget.mkdirs()
         starSuIconDir.asFile.listFiles { f -> f.name.endsWith(".jpg.b64") }?.forEach { encoded ->
             val name = encoded.name.removeSuffix(".b64")
-            val bytes = java.util.Base64.getMimeDecoder().decode(encoded.readText())
+            val bytes = Base64.getMimeDecoder().decode(encoded.readText())
             assetTarget.resolve(name).writeBytes(bytes)
         }
     }
