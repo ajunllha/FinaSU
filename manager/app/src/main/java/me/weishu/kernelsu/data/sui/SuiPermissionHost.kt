@@ -72,7 +72,7 @@ object SuiPermissionHost {
             service.attachApplication(
                 application,
                 Bundle().apply {
-                    putString(KEY_PACKAGE_NAME, appContext?.packageName ?: "com.kaer.starsu")
+                    putString(KEY_PACKAGE_NAME, appContext?.packageName ?: "com.starsu.kaer")
                     putInt(KEY_API_VERSION, API_VERSION)
                     putBoolean(KEY_HANDOFF, false)
                 },

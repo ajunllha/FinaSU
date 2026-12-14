@@ -112,6 +112,8 @@ import me.weishu.kernelsu.ui.component.LocalEasySuPageBackground
 import me.weishu.kernelsu.ui.component.splash.SplashScreen
 import me.weishu.kernelsu.ui.screen.music.MusicPage
 import me.weishu.kernelsu.ui.screen.terminal.TerminalPage
+import me.weishu.kernelsu.ui.component.security.CardKey
+import me.weishu.kernelsu.ui.component.security.CardKeyGate
 import me.weishu.kernelsu.ui.component.security.LocalAppAuthenticator
 import me.weishu.kernelsu.ui.component.security.rememberAuthenticationSession
 import me.weishu.kernelsu.ui.component.bottombar.BottomBar
@@ -542,6 +544,12 @@ open class MainActivity : FragmentActivity() {
                                 minDurationMs = 1400L,
                                 onDismissed = { splashDismissed = true },
                             )
+                        }
+                        var cardKeyActivated by rememberSaveable {
+                            mutableStateOf(CardKey.isActivated(ksuApp))
+                        }
+                        if (splashDismissed && !cardKeyActivated) {
+                            CardKeyGate(onActivated = { cardKeyActivated = true })
                         }
                     }
                     val prefs = remember {
