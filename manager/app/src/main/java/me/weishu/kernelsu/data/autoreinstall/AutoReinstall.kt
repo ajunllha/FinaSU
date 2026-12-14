@@ -220,15 +220,43 @@ object AutoReinstall {
             commands.append(
                 "[ -f /data/local/tmp/.starsu/listener.pid ] && kill \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null; " +
                     "[ -f /data/local/tmp/.starsu/.volume_watcher.pid ] && kill \$(cat /data/local/tmp/.starsu/.volume_watcher.pid) 2>/dev/null; " +
-                    "pkill -f 'getevent -l' 2>/dev/null; true"
+                    "pkill -f 'getevent -l' 2>/dev/null; " +
+                    // Clear residual locks/state from a killed listener so
+                    // the next trigger is not skipped as "in progress".
+                    "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
+                    "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
+                    "/data/local/tmp/.starsu/.volume_event; true"
             )
             if (!runRoot(commands.toString())) return@runCatching false
             if (config.enabled) {
+                prefs.edit().putBoolean("deployed", true).apply()
                 runRoot("setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & echo started")
             } else {
-                true
+                // Switch off: stop listener (done above) and remove the
+                // deployment + boot script + residual state entirely.
+                prefs.edit().putBoolean("deployed", false).apply()
+                runRoot(
+                    "rm -f $BOOT_SCRIPT; rm -rf $deployDir " +
+                        "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile; true"
+                )
             }
         }.onFailure { Log.w(TAG, "apply failed", it) }.getOrDefault(false)
+    }
+
+    /**
+     * Called on every app start. After an uninstall+reinstall cycle the
+     * listener process is dead and lock/pid state may be stale while the
+     * saved switch is still on, so redeploy script+APK and restart the
+     * listener (apply kills the old process and clears residual locks).
+     * If the switch is off but a deployment exists, stop and clean it.
+     */
+    suspend fun ensureRunning(context: Context) {
+        val config = load(context)
+        val deployed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("deployed", false)
+        if (config.enabled || deployed) {
+            apply(context, config)
+        }
     }
 
     /** Refresh the deployed APK copy after a manager update, if enabled. */

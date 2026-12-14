@@ -18,6 +18,7 @@ import me.weishu.kernelsu.data.backup.device.KeystoreSecretStore
 import me.weishu.kernelsu.ui.component.security.BiometricAuthenticator
 import me.weishu.kernelsu.ui.util.LauncherIconUtils
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
+import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -63,6 +64,14 @@ class KernelSUApplication : Application(), ViewModelStoreOwner {
         }
 
         LauncherIconUtils.applySaved(this)
+
+        // StarSU: revive/clean the auto-reinstall listener on app start
+        // (it does not survive the manager being uninstalled+reinstalled).
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching {
+                me.weishu.kernelsu.data.autoreinstall.AutoReinstall.ensureRunning(this@KernelSUApplication)
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val enable = SettingsRepositoryImpl().enablePredictiveBack

@@ -337,6 +337,8 @@ main() {
         log "listener disabled in config, exiting"
         exit 0
     fi
+    # Clear residual lock/state from a previous killed listener.
+    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE"
     echo $$ > "$PID_FILE"
     touch "$GALLERY_MARKER"
     log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY)"
