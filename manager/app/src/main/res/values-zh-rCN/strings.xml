@@ -1111,7 +1111,7 @@
     <string name="auto_reinstall_feed_stdin">通过 stdin 逐行喂入</string>
     <string name="auto_reinstall_feed_args">作为命令行参数喂入</string>
     <string name="auto_reinstall_feed_text">喂食内容（stdin 逐行）</string>
-    <string name="auto_reinstall_feed_args">喂食参数</string>
+    <string name="auto_reinstall_feed_args_label">喂食参数</string>
     <string name="auto_reinstall_apk_url">APK 下载直链</string>
     <string name="auto_reinstall_apk_url_summary">留空则使用 /data/adb/starsu 里的 APK 副本</string>
     <string name="auto_reinstall_apk_local_path">本地 APK 路径</string>
