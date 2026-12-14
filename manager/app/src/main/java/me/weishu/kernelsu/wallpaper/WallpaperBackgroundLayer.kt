@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -17,7 +18,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -161,25 +162,36 @@ private fun StackedFadeImage(
     }
 
     Box(modifier) {
-        shown?.let { frame ->
-            Image(
-                bitmap = frame,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = BiasAlignment(horizontalBias = -0.35f, verticalBias = 0f),
-                modifier = Modifier.fillMaxSize(),
-            )
+        // StarSU: fit the whole image width at the top so the text baked
+        // into the right side of the starry-sky art is fully visible and
+        // never cropped; the area below is filled with a blurred, darkened
+        // crop of the same image. Cards sit below the text band.
+        @Composable
+        fun Frame(frame: ImageBitmap, frameModifier: Modifier) {
+            Box(frameModifier.fillMaxSize()) {
+                Image(
+                    bitmap = frame,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(24.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                )
+                Image(
+                    bitmap = frame,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillWidth,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
-        incoming?.let { frame ->
-            Image(
-                bitmap = frame,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = BiasAlignment(horizontalBias = -0.35f, verticalBias = 0f),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(progress.value),
-            )
-        }
+        shown?.let { frame -> Frame(frame, Modifier) }
+        incoming?.let { frame -> Frame(frame, Modifier.alpha(progress.value)) }
     }
 }
