@@ -7,8 +7,8 @@ import java.io.File
 
 /**
  * Built-in StarSU per-page backgrounds, seeded once on first launch:
- * home = sleepy cap, superuser = blue eyes, module / plugin(terminal slot)
- * / settings = starry sky. Seeding never overwrites a wallpaper the user
+ * every page (home, superuser, module, plugin/terminal slot, settings)
+ * uses the same black-and-white starry sky, matching the dark cards. Seeding never overwrites a wallpaper the user
  * already configured, and the images can be replaced per page afterwards
  * in the wallpaper settings (which also adapts luminance/scrim for
  * readability on light and dark photos).
@@ -20,8 +20,8 @@ object StarSuBackgrounds {
     private const val KEY_SEEDED = "seeded_v1"
 
     private val pageAssets = listOf(
-        WallpaperConfig.PAGE_HOME to "starsu-bg/bg_home.jpg",
-        WallpaperConfig.PAGE_SUPERUSER to "starsu-bg/bg_superuser.jpg",
+        WallpaperConfig.PAGE_HOME to "starsu-bg/bg_starry.jpg",
+        WallpaperConfig.PAGE_SUPERUSER to "starsu-bg/bg_starry.jpg",
         WallpaperConfig.PAGE_MODULE to "starsu-bg/bg_starry.jpg",
         WallpaperConfig.PAGE_PLUGIN to "starsu-bg/bg_starry.jpg",
         WallpaperConfig.PAGE_SETTINGS to "starsu-bg/bg_starry.jpg",
