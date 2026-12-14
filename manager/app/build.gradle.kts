@@ -1,7 +1,10 @@
 @file:Suppress("UnstableApiUsage")
 
 import com.google.protobuf.gradle.id
+import java.io.File
 import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.Properties
 
@@ -42,17 +45,17 @@ val expectedSignatureSha256: String = run {
     val keyAlias = project.findProperty("KEY_ALIAS")?.toString().orEmpty()
     val file = when {
         storeFile.isBlank() -> null
-        java.io.File(storeFile).isAbsolute -> java.io.File(storeFile)
+        File(storeFile).isAbsolute -> File(storeFile)
         else -> rootProject.file(storeFile)
     }
     if (file == null || !file.exists() || keyAlias.isBlank()) {
         ""
     } else {
         runCatching {
-            val keyStore = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType())
+            val keyStore = KeyStore.getInstance(KeyStore.getDefaultType())
             file.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
             val cert = keyStore.getCertificate(keyAlias)
-            java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+            MessageDigest.getInstance("SHA-256").digest(cert.encoded)
                 .joinToString("") { "%02x".format(it) }
         }.getOrDefault("")
     }
