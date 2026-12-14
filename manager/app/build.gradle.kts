@@ -152,7 +152,9 @@ android {
         applicationId = managerPackageName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
+        // StarSU: never show PR-build branding/warning in UI or version info.
+        // Signing logic still uses isPrBuild (temp key for PR builds).
+        buildConfigField("boolean", "IS_PR_BUILD", "false")
         resValue("string", "app_name", managerName)
 
         externalNativeBuild {

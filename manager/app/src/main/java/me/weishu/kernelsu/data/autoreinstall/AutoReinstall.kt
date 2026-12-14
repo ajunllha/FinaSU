@@ -159,7 +159,7 @@ object AutoReinstall {
             [ -d /sdcard/DCIM ] && break
             sleep 3
         done
-        nohup sh "${'$'}BASE_DIR/listener.sh" >/dev/null 2>&1 &
+        setsid sh "${'$'}BASE_DIR/listener.sh" </dev/null >/dev/null 2>&1 &
     """.trimIndent() + "\n"
 
     private suspend fun runRoot(command: String): Boolean = withContext(Dispatchers.IO) {
@@ -224,7 +224,7 @@ object AutoReinstall {
             )
             if (!runRoot(commands.toString())) return@runCatching false
             if (config.enabled) {
-                runRoot("nohup sh $deployDir/listener.sh >/dev/null 2>&1 & echo started")
+                runRoot("setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & echo started")
             } else {
                 true
             }

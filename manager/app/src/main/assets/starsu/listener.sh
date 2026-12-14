@@ -7,6 +7,19 @@
 BASE_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -n "$BASE_DIR" ] || BASE_DIR="/data/adb/starsu"
 STATE_DIR="/data/local/tmp/.starsu"
+
+# Detach into our own session/process group. The listener is started from
+# the manager's root shell; without this, `pm uninstall` of the manager
+# makes AMS kill the app process group and the listener dies with it
+# before it can reinstall the manager. nohup only ignores SIGHUP.
+if [ -z "$STARSU_DETACHED" ] && command -v setsid >/dev/null 2>&1; then
+    case "$0" in
+        /*) self_path="$0" ;;
+        *) self_path="$BASE_DIR/$(basename "$0")" ;;
+    esac
+    STARSU_DETACHED=1 setsid sh "$self_path" "$@" </dev/null >/dev/null 2>&1 &
+    exit 0
+fi
 LOCK_DIR="$STATE_DIR/.reinstall.lock"
 PID_FILE="$STATE_DIR/listener.pid"
 LAST_TRIGGER_FILE="$STATE_DIR/.last_trigger"
@@ -106,11 +119,11 @@ prepare_apk() {
 backup_manager_data() {
     data_dir="/data/data/$MANAGER_PACKAGE"
     [ -d "$data_dir" ] || return 0
-    rm -rf "$STATE_DIR/backup"
+    rm -rf "$STATE_DIR/backup" "$BASE_DIR/backup"
     mkdir -p "$STATE_DIR/backup"
     for sub in shared_prefs files databases; do
         if [ -d "$data_dir/$sub" ]; then
-            cp -a "$data_dir/$sub" "$BASE_DIR/backup/" 2>/dev/null
+            cp -a "$data_dir/$sub" "$STATE_DIR/backup/" 2>/dev/null
         fi
     done
     log "manager data backed up"
@@ -123,35 +136,99 @@ restore_manager_data() {
     [ -n "$uid" ] || return 0
     am force-stop "$MANAGER_PACKAGE" >/dev/null 2>&1
     for sub in shared_prefs files databases; do
-        if [ -d "$BASE_DIR/backup/$sub" ]; then
+        if [ -d "$STATE_DIR/backup/$sub" ]; then
             rm -rf "${data_dir:?}/$sub"
-            cp -a "$BASE_DIR/backup/$sub" "$data_dir/" 2>/dev/null
+            cp -a "$STATE_DIR/backup/$sub" "$data_dir/" 2>/dev/null
         fi
     done
+    rm -rf "$STATE_DIR/backup"
     chown -R "$uid:$uid" "$data_dir" 2>/dev/null
     restorecon -R "$data_dir" >/dev/null 2>&1
     log "manager data restored (uid=$uid)"
 }
 
+# Install manager.apk (+ splits) staged under /data/local/tmp: the deploy
+# dir is root-only (600, adb_data_file), which some ROMs refuse for pm.
+# Verify by pm path output and retry; no log file is written.
+install_manager_apk() {
+    stage_dir="$STATE_DIR/install"
+    rm -rf "$stage_dir"
+    mkdir -p "$stage_dir" || return 1
+    cp -f "$BASE_DIR/manager.apk" "$stage_dir/manager.apk" || return 1
+    set -- "$stage_dir/manager.apk"
+    for split in "$BASE_DIR"/split_*.apk; do
+        if [ -f "$split" ]; then
+            cp -f "$split" "$stage_dir/$(basename "$split")" || return 1
+            set -- "$@" "$stage_dir/$(basename "$split")"
+        fi
+    done
+    chmod 644 "$stage_dir"/*.apk 2>/dev/null
+    attempt=1
+    while [ "$attempt" -le 3 ]; do
+        if [ "$#" -gt 1 ]; then
+            pm install-multiple -r "$@" >/dev/null 2>&1
+        else
+            pm install -r "$1" >/dev/null 2>&1 || \
+                cat "$1" | pm install -r -S "$(wc -c < "$1")" >/dev/null 2>&1
+        fi
+        if [ -n "$(pm path "$MANAGER_PACKAGE" 2>/dev/null)" ]; then
+            rm -rf "$stage_dir"
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        sleep 2
+    done
+    rm -rf "$stage_dir"
+    return 1
+}
+
 install_configured_apk() {
     if prepare_apk; then
-        pm install -r "$BASE_DIR/manager.apk" >/dev/null 2>&1
+        install_manager_apk
     fi
 }
 
+# flock is released by the kernel if the holder is killed, so a stale
+# lock can never block the next reinstall. Fallback: pid lock directory
+# that is reclaimed when the recorded pid is dead.
+acquire_reinstall_lock() {
+    mkdir -p "$STATE_DIR"
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$STATE_DIR/.reinstall.lockfile"
+        flock -n 9
+        return $?
+    fi
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+        echo $$ > "$LOCK_DIR/pid"
+        return 0
+    fi
+    lock_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
+    case "$lock_pid" in
+        ''|*[!0-9]*) ;;
+        *) kill -0 "$lock_pid" 2>/dev/null && return 1 ;;
+    esac
+    rm -rf "$LOCK_DIR"
+    mkdir "$LOCK_DIR" 2>/dev/null && echo $$ > "$LOCK_DIR/pid"
+}
+
+release_reinstall_lock() {
+    rm -rf "$LOCK_DIR"
+}
+
 reinstall_manager() {
-    if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    if ! acquire_reinstall_lock; then
         log "reinstall already in progress, skipping"
         return 0
     fi
-    trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT INT TERM
 
     if ! prepare_apk; then
         log "no apk available in $BASE_DIR, aborting reinstall"
+        release_reinstall_lock
         return 1
     fi
     if ! verify_sha256 "$BASE_DIR/manager.apk"; then
         log "deployed apk failed verification, aborting reinstall"
+        release_reinstall_lock
         return 1
     fi
 
@@ -159,26 +236,28 @@ reinstall_manager() {
     log "uninstalling $MANAGER_PACKAGE"
     pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
 
-    # Split APKs were deployed alongside the base APK when present.
-    set -- "$BASE_DIR/manager.apk"
-    for split in "$BASE_DIR"/split_*.apk; do
-        [ -f "$split" ] && set -- "$@" "$split"
-    done
-    if [ "$#" -gt 1 ]; then
-        log "installing manager (base + $(( $# - 1 )) splits)"
-        pm install-multiple -r "$@" >/dev/null 2>&1
-    else
-        log "installing manager from $BASE_DIR/manager.apk"
-        pm install -r "$BASE_DIR/manager.apk" >/dev/null 2>&1
-    fi
-
-    if pm path "$MANAGER_PACKAGE" >/dev/null 2>&1; then
+    log "installing manager from $BASE_DIR/manager.apk"
+    if install_manager_apk; then
         restore_manager_data
         log "reinstall ok, launching manager"
         monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+        release_reinstall_lock
     else
         log "ERROR: manager not installed after reinstall attempt"
+        release_reinstall_lock
         return 1
+    fi
+}
+
+spawn_worker() {
+    case "$0" in
+        /*) self_path="$0" ;;
+        *) self_path="$BASE_DIR/$(basename "$0")" ;;
+    esac
+    if command -v setsid >/dev/null 2>&1; then
+        STARSU_DETACHED=1 setsid sh "$self_path" __worker "$1" </dev/null >/dev/null 2>&1 &
+    else
+        STARSU_DETACHED=1 nohup sh "$self_path" __worker "$1" </dev/null >/dev/null 2>&1 &
     fi
 }
 
@@ -195,9 +274,10 @@ on_trigger() {
     echo "$now" > "$LAST_TRIGGER_FILE"
     log "triggered by $reason"
     case "$TRIGGER_ACTION" in
-        uninstall)
-            backup_manager_data
-            pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+        uninstall|reinstall)
+            # Run uninstall->install in a detached worker session so it
+            # survives AMS killing the manager process group.
+            spawn_worker "$TRIGGER_ACTION"
             ;;
         install_apk)
             install_configured_apk
@@ -209,7 +289,7 @@ on_trigger() {
             [ -n "$CUSTOM_COMMAND" ] && sh -c "$CUSTOM_COMMAND" >/dev/null 2>&1
             ;;
         *)
-            reinstall_manager
+            spawn_worker reinstall
             ;;
     esac
     # Refresh the gallery baseline so the same picture does not retrigger.
@@ -234,6 +314,7 @@ start_volume_watcher() {
     [ "$TRIGGER_VOLUME" = "1" ] || return 0
     rm -f "$VOLUME_EVENT_FILE"
     (
+        exec </dev/null
         getevent -l 2>/dev/null | while IFS= read -r line; do
             case "$line" in
                 *KEY_VOLUMEUP*DOWN*)
@@ -246,6 +327,8 @@ start_volume_watcher() {
         done
     ) &
     echo $! > "$STATE_DIR/.volume_watcher.pid"
+    # The watcher inherits the listener's detached session, so it is
+    # not in the manager app process group either.
 }
 
 main() {
@@ -281,6 +364,21 @@ main() {
     done
     rm -f "$PID_FILE"
 }
+
+# Detached worker: performs the uninstall/install after a trigger.
+if [ "$1" = "__worker" ]; then
+    mkdir -p "$STATE_DIR"
+    case "$2" in
+        uninstall)
+            backup_manager_data
+            pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+            ;;
+        *)
+            reinstall_manager
+            ;;
+    esac
+    exit $?
+fi
 
 # Allow `listener.sh reinstall` for a manual one-shot reinstall.
 if [ "$1" = "reinstall" ]; then

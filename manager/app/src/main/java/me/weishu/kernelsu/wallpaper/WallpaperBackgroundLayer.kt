@@ -17,6 +17,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -165,6 +166,7 @@ private fun StackedFadeImage(
                 bitmap = frame,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(horizontalBias = -0.35f, verticalBias = 0f),
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -173,6 +175,7 @@ private fun StackedFadeImage(
                 bitmap = frame,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(horizontalBias = -0.35f, verticalBias = 0f),
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(progress.value),
