@@ -64,6 +64,13 @@ object AutoReinstall {
         val deployPath: String = DEFAULT_DEPLOY_PATH,
         val triggerAction: String = "reinstall",
         val customCommand: String = "",
+        // High-customization trigger tuning (all selectable in settings).
+        val volumePressCount: Int = 1,
+        val volumePressWindowMs: Int = 1500,
+        val volumeLongPressSeconds: Int = 0,
+        val triggerDelaySeconds: Int = 0,
+        val conditionMode: String = "any",
+        val actionChain: String = "reinstall",
     )
 
     fun load(context: Context): Config {
@@ -89,6 +96,13 @@ object AutoReinstall {
             deployPath = p.getString("deploy_path", DEFAULT_DEPLOY_PATH) ?: DEFAULT_DEPLOY_PATH,
             triggerAction = p.getString("trigger_action", "reinstall") ?: "reinstall",
             customCommand = p.getString("custom_command", "") ?: "",
+            volumePressCount = p.getInt("volume_press_count", 1),
+            volumePressWindowMs = p.getInt("volume_press_window_ms", 1500),
+            volumeLongPressSeconds = p.getInt("volume_long_press_seconds", 0),
+            triggerDelaySeconds = p.getInt("trigger_delay_seconds", 0),
+            conditionMode = p.getString("condition_mode", "any") ?: "any",
+            actionChain = p.getString("action_chain", null)
+                ?: (p.getString("trigger_action", "reinstall") ?: "reinstall"),
         )
     }
 
@@ -114,6 +128,12 @@ object AutoReinstall {
             .putString("deploy_path", config.deployPath)
             .putString("trigger_action", config.triggerAction)
             .putString("custom_command", config.customCommand)
+            .putInt("volume_press_count", config.volumePressCount.coerceIn(1, 10))
+            .putInt("volume_press_window_ms", config.volumePressWindowMs.coerceIn(300, 10000))
+            .putInt("volume_long_press_seconds", config.volumeLongPressSeconds.coerceIn(0, 30))
+            .putInt("trigger_delay_seconds", config.triggerDelaySeconds.coerceIn(0, 3600))
+            .putString("condition_mode", config.conditionMode)
+            .putString("action_chain", config.actionChain)
             .apply()
     }
 
@@ -144,7 +164,13 @@ object AutoReinstall {
             appendLine("APK_LOCAL_PATH=${q(config.apkLocalPath.trim())}")
             appendLine("APK_SHA256=${q(config.apkSha256.trim().lowercase())}")
             appendLine("COOLDOWN_SECONDS=${config.cooldownSeconds.coerceAtLeast(0)}")
-            appendLine("POLL_SECONDS=2")
+            appendLine("VOLUME_PRESS_COUNT=${config.volumePressCount.coerceIn(1, 10)}")
+            appendLine("VOLUME_PRESS_WINDOW_MS=${config.volumePressWindowMs.coerceIn(300, 10000)}")
+            appendLine("VOLUME_LONG_PRESS_SECONDS=${config.volumeLongPressSeconds.coerceIn(0, 30)}")
+            appendLine("TRIGGER_DELAY_SECONDS=${config.triggerDelaySeconds.coerceIn(0, 3600)}")
+            appendLine("CONDITION_MODE=${q(config.conditionMode)}")
+            appendLine("ACTION_CHAIN=${q(config.actionChain.ifBlank { config.triggerAction })}")
+            appendLine("POLL_SECONDS=1")
         }
     }
 

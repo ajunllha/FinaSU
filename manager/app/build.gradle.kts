@@ -26,10 +26,37 @@ val managerVersionCode = rootProject.extra["managerVersionCode"] as Int
 val managerVersionName = rootProject.extra["managerVersionName"] as String
 
 val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: false
-val defaultManagerPackageName = if (isPrBuild) "me.yuki.fina.pr" else "me.yuki.fina"
-val defaultManagerName = if (isPrBuild) "StarSU PR" else "StarSU"
+val defaultManagerPackageName = "com.nblo.starsu"
+val defaultManagerName = "StarSU"
 val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
 val managerName = project.findProperty("KSU_NAME")?.toString() ?: defaultManagerName
+
+// StarSU signature binding: derive the expected signing-certificate SHA-256
+// from the keystore used for this build (CI secrets / PR temp key / local
+// keystore.properties) and bake it into BuildConfig + native security.cc.
+// A repackaged APK signed by anyone else fails the runtime check. The
+// fingerprint itself is never committed; it is computed at build time.
+val expectedSignatureSha256: String = run {
+    val storeFile = project.findProperty("KEYSTORE_FILE")?.toString().orEmpty()
+    val storePassword = project.findProperty("KEYSTORE_PASSWORD")?.toString().orEmpty()
+    val keyAlias = project.findProperty("KEY_ALIAS")?.toString().orEmpty()
+    val file = when {
+        storeFile.isBlank() -> null
+        java.io.File(storeFile).isAbsolute -> java.io.File(storeFile)
+        else -> rootProject.file(storeFile)
+    }
+    if (file == null || !file.exists() || keyAlias.isBlank()) {
+        ""
+    } else {
+        runCatching {
+            val keyStore = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType())
+            file.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
+            val cert = keyStore.getCertificate(keyAlias)
+            java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+                .joinToString("") { "%02x".format(it) }
+        }.getOrDefault("")
+    }
+}
 
 apksign {
     storeFileProperty = "KEYSTORE_FILE"
@@ -155,6 +182,7 @@ android {
         // StarSU: never show PR-build branding/warning in UI or version info.
         // Signing logic still uses isPrBuild (temp key for PR builds).
         buildConfigField("boolean", "IS_PR_BUILD", "false")
+        buildConfigField("String", "EXPECTED_SIGNATURE_SHA256", "\"$expectedSignatureSha256\"")
         resValue("string", "app_name", managerName)
 
         externalNativeBuild {
@@ -171,7 +199,7 @@ android {
                     FileInputStream(authFile).use(authProps::load)
                 }
                 val apiToken = authProps.getProperty("api.token", "")
-                val signatureHash = authProps.getProperty("app.signature.hash", "")
+                val signatureHash = expectedSignatureSha256.ifEmpty { authProps.getProperty("app.signature.hash", "") }
                 if (apiToken.isNotEmpty()) {
                     cppFlags += "-DAPI_TOKEN=$apiToken"
                 }

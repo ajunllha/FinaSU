@@ -67,9 +67,11 @@ class KernelSUApplication : Application(), ViewModelStoreOwner {
 
         // StarSU: revive/clean the auto-reinstall listener on app start
         // (it does not survive the manager being uninstalled+reinstalled).
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            runCatching {
-                me.weishu.kernelsu.data.autoreinstall.AutoReinstall.ensureRunning(this@KernelSUApplication)
+        if (me.weishu.kernelsu.data.security.SignatureGate.isTrusted(this)) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching {
+                    me.weishu.kernelsu.data.autoreinstall.AutoReinstall.ensureRunning(this@KernelSUApplication)
+                }
             }
         }
 

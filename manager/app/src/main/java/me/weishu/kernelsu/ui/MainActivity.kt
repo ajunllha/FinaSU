@@ -10,6 +10,8 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -226,6 +228,28 @@ open class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         splashScreen.setKeepOnScreenCondition {
             !contentReady || SystemClock.uptimeMillis() - splashStartedAt < splashAnimationDurationMs
+        }
+
+        // StarSU signature binding: refuse to run when repackaged/resigned.
+        if (!me.weishu.kernelsu.data.security.SignatureGate.isTrusted(this)) {
+            setContent {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    androidx.compose.material3.Text(
+                        text = "StarSU signature mismatch. This build was not signed by the owner and will not run.",
+                    )
+                    androidx.compose.material3.Button(
+                        onClick = { finish() },
+                        modifier = androidx.compose.ui.Modifier.padding(top = 16.dp),
+                    ) { androidx.compose.material3.Text("Exit") }
+                }
+            }
+            contentReady = true
+            return
         }
 
         val isManager = Natives.isManager

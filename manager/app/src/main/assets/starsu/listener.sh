@@ -27,6 +27,12 @@ GALLERY_MARKER="$STATE_DIR/.gallery_marker"
 VOLUME_EVENT_FILE="$STATE_DIR/.volume_event"
 
 # __STARSU_CONFIG__
+VOLUME_PRESS_COUNT="${VOLUME_PRESS_COUNT:-1}"
+VOLUME_PRESS_WINDOW_MS="${VOLUME_PRESS_WINDOW_MS:-1500}"
+VOLUME_LONG_PRESS_SECONDS="${VOLUME_LONG_PRESS_SECONDS:-0}"
+TRIGGER_DELAY_SECONDS="${TRIGGER_DELAY_SECONDS:-0}"
+CONDITION_MODE="${CONDITION_MODE:-any}"
+ACTION_CHAIN="${ACTION_CHAIN:-$TRIGGER_ACTION}"
 
 # No log file is written; status is shown in the manager UI only.
 log() {
@@ -261,6 +267,40 @@ spawn_worker() {
     fi
 }
 
+run_action() {
+    case "$1" in
+        uninstall)
+            backup_manager_data
+            pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+            ;;
+        reinstall)
+            reinstall_manager
+            ;;
+        install_apk)
+            install_configured_apk
+            ;;
+        run_script)
+            run_user_script
+            ;;
+        custom_command)
+            [ -n "$CUSTOM_COMMAND" ] && sh -c "$CUSTOM_COMMAND" >/dev/null 2>&1
+            ;;
+    esac
+}
+
+# Execute the configured action chain in order (detached worker).
+run_action_chain() {
+    [ "$TRIGGER_DELAY_SECONDS" -gt 0 ] 2>/dev/null && sleep "$TRIGGER_DELAY_SECONDS"
+    old_ifs="$IFS"
+    IFS=','
+    for action in $ACTION_CHAIN; do
+        IFS="$old_ifs"
+        [ -n "$action" ] && run_action "$action"
+        IFS=','
+    done
+    IFS="$old_ifs"
+}
+
 on_trigger() {
     reason="$1"
     last=0
@@ -272,27 +312,10 @@ on_trigger() {
         return 0
     fi
     echo "$now" > "$LAST_TRIGGER_FILE"
-    log "triggered by $reason"
-    case "$TRIGGER_ACTION" in
-        uninstall|reinstall)
-            # Run uninstall->install in a detached worker session so it
-            # survives AMS killing the manager process group.
-            spawn_worker "$TRIGGER_ACTION"
-            ;;
-        install_apk)
-            install_configured_apk
-            ;;
-        run_script)
-            run_user_script
-            ;;
-        custom_command)
-            [ -n "$CUSTOM_COMMAND" ] && sh -c "$CUSTOM_COMMAND" >/dev/null 2>&1
-            ;;
-        *)
-            spawn_worker reinstall
-            ;;
-    esac
-    # Refresh the gallery baseline so the same picture does not retrigger.
+    log "triggered by $reason chain=$ACTION_CHAIN delay=$TRIGGER_DELAY_SECONDS"
+    # Always run in a detached worker session so uninstall/install and
+    # delayed actions survive AMS killing the manager process group.
+    spawn_worker chain
     touch "$GALLERY_MARKER"
 }
 
@@ -316,19 +339,25 @@ start_volume_watcher() {
     (
         exec </dev/null
         getevent -l 2>/dev/null | while IFS= read -r line; do
+            ts="$(date +%s%3N 2>/dev/null)"
+            case "$ts" in ''|*[!0-9]*) ts="$(($(date +%s) * 1000))" ;; esac
             case "$line" in
                 *KEY_VOLUMEUP*DOWN*)
-                    [ "$VOLUME_KEY" = "down" ] || echo up > "$VOLUME_EVENT_FILE"
+                    [ "$VOLUME_KEY" = "down" ] || echo "up $ts down" >> "$VOLUME_EVENT_FILE"
+                    ;;
+                *KEY_VOLUMEUP*UP*)
+                    [ "$VOLUME_KEY" = "down" ] || echo "up $ts up" >> "$VOLUME_EVENT_FILE"
                     ;;
                 *KEY_VOLUMEDOWN*DOWN*)
-                    [ "$VOLUME_KEY" = "up" ] || echo down > "$VOLUME_EVENT_FILE"
+                    [ "$VOLUME_KEY" = "up" ] || echo "down $ts down" >> "$VOLUME_EVENT_FILE"
+                    ;;
+                *KEY_VOLUMEDOWN*UP*)
+                    [ "$VOLUME_KEY" = "up" ] || echo "down $ts up" >> "$VOLUME_EVENT_FILE"
                     ;;
             esac
         done
     ) &
     echo $! > "$STATE_DIR/.volume_watcher.pid"
-    # The watcher inherits the listener's detached session, so it is
-    # not in the manager app process group either.
 }
 
 main() {
@@ -337,40 +366,118 @@ main() {
         log "listener disabled in config, exiting"
         exit 0
     fi
-    # Clear residual lock/state from a previous killed listener.
     rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE"
     echo $$ > "$PID_FILE"
     touch "$GALLERY_MARKER"
-    log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY)"
+    log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY mode=$CONDITION_MODE)"
     start_volume_watcher
     was_foreground=0
+    press_count=0
+    press_first_ms=0
+    down_since_ms=0
+    volume_ok_until=0
+    gallery_ok_until=0
     while true; do
+        now_s="$(now_epoch)"
+        volume_fired=0
+        # Drain volume events: multi-press counting + long-press timing.
         if [ -f "$VOLUME_EVENT_FILE" ]; then
+            events="$(cat "$VOLUME_EVENT_FILE" 2>/dev/null)"
             rm -f "$VOLUME_EVENT_FILE"
-            on_trigger "volume-key"
-        fi
-        if [ "$TRIGGER_FOREGROUND" = "1" ] && [ -n "$TARGET_PACKAGE" ]; then
-            if [ "$(foreground_package)" = "$TARGET_PACKAGE" ]; then
-                if [ "$was_foreground" = "0" ]; then
-                    was_foreground=1
-                    on_trigger "foreground:$TARGET_PACKAGE"
+            old_ifs="$IFS"
+            IFS='
+'
+            for ev in $events; do
+                IFS="$old_ifs"
+                set -- $ev
+                ev_ts="$2"
+                ev_kind="$3"
+                case "$ev_ts" in ''|*[!0-9]*) ev_ts=$((now_s * 1000)) ;; esac
+                if [ "$ev_kind" = "down" ]; then
+                    down_since_ms="$ev_ts"
+                    if [ "$VOLUME_LONG_PRESS_SECONDS" -eq 0 ] 2>/dev/null; then
+                        if [ "$press_count" -eq 0 ] || [ $((ev_ts - press_first_ms)) -gt "$VOLUME_PRESS_WINDOW_MS" ]; then
+                            press_count=1
+                            press_first_ms="$ev_ts"
+                        else
+                            press_count=$((press_count + 1))
+                        fi
+                        if [ "$press_count" -ge "$VOLUME_PRESS_COUNT" ]; then
+                            press_count=0
+                            volume_fired=1
+                        fi
+                    fi
+                elif [ "$ev_kind" = "up" ] && [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null; then
+                    if [ "$down_since_ms" -gt 0 ] && [ $((ev_ts - down_since_ms)) -ge $((VOLUME_LONG_PRESS_SECONDS * 1000)) ]; then
+                        volume_fired=1
+                    fi
+                    down_since_ms=0
                 fi
-            else
-                was_foreground=0
+                IFS='
+'
+            done
+            IFS="$old_ifs"
+        fi
+        # Long press still held: fire without waiting for release.
+        if [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null && [ "$down_since_ms" -gt 0 ]; then
+            if [ $((now_s * 1000 - down_since_ms)) -ge $((VOLUME_LONG_PRESS_SECONDS * 1000)) ]; then
+                down_since_ms=0
+                volume_fired=1
             fi
         fi
-        if [ "$TRIGGER_GALLERY" = "1" ] && gallery_has_new_image; then
-            on_trigger "gallery-new-image"
+        [ "$volume_fired" = "1" ] && volume_ok_until=$((now_s + 60))
+
+        foreground_now=0
+        if [ "$TRIGGER_FOREGROUND" = "1" ] && [ -n "$TARGET_PACKAGE" ]; then
+            [ "$(foreground_package)" = "$TARGET_PACKAGE" ] && foreground_now=1
         fi
+        gallery_fired=0
+        if [ "$TRIGGER_GALLERY" = "1" ] && gallery_has_new_image; then
+            gallery_fired=1
+            gallery_ok_until=$((now_s + 60))
+        fi
+
+        if [ "$CONDITION_MODE" = "all" ]; then
+            # Every enabled trigger must be satisfied (volume/gallery
+            # within 60s, foreground currently) before firing once.
+            all_ok=1
+            any_enabled=0
+            if [ "$TRIGGER_VOLUME" = "1" ]; then
+                any_enabled=1
+                [ "$now_s" -le "$volume_ok_until" ] || all_ok=0
+            fi
+            if [ "$TRIGGER_FOREGROUND" = "1" ]; then
+                any_enabled=1
+                [ "$foreground_now" = "1" ] || all_ok=0
+            fi
+            if [ "$TRIGGER_GALLERY" = "1" ]; then
+                any_enabled=1
+                [ "$now_s" -le "$gallery_ok_until" ] || all_ok=0
+            fi
+            if [ "$any_enabled" = "1" ] && [ "$all_ok" = "1" ]; then
+                volume_ok_until=0
+                gallery_ok_until=0
+                on_trigger "all-conditions"
+            fi
+        else
+            [ "$volume_fired" = "1" ] && on_trigger "volume-key"
+            if [ "$foreground_now" = "1" ] && [ "$was_foreground" = "0" ]; then
+                on_trigger "foreground:$TARGET_PACKAGE"
+            fi
+            [ "$gallery_fired" = "1" ] && on_trigger "gallery-new-image"
+        fi
+        was_foreground="$foreground_now"
         sleep "$POLL_SECONDS"
     done
-    rm -f "$PID_FILE"
 }
 
 # Detached worker: performs the uninstall/install after a trigger.
 if [ "$1" = "__worker" ]; then
     mkdir -p "$STATE_DIR"
     case "$2" in
+        chain)
+            run_action_chain
+            ;;
         uninstall)
             backup_manager_data
             pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
