@@ -238,6 +238,13 @@ android {
     }
 }
 tasks.named("preBuild") { dependsOn(decodeStarSuIcons) }
+tasks.configureEach {
+    if ((name.startsWith("merge") || name.startsWith("generate") || name.startsWith("process")) &&
+        name.contains("Resource")
+    ) {
+        dependsOn(decodeStarSuIcons)
+    }
+}
 
 androidComponents {
     onVariants(selector().withBuildType("release")) {
