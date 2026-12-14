@@ -110,7 +110,7 @@ fun TerminalPager(bottomInnerPadding: PaddingValues, isCurrentPage: Boolean) {
             )
             SettingsColumn(
                 content = scripts.map { script ->
-                    {
+                    @Composable {
                         SettingsItem(
                             headlineContent = { Text(script.substringAfterLast('/')) },
                             supportingContent = { Text(script) },
