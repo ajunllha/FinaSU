@@ -78,7 +78,7 @@ fn marker_path() -> &'static Path {
 fn marker_exists() -> Result<bool> {
     marker_path()
         .try_exists()
-        .context("Inspect FinaSU Hide marker")
+        .context("Inspect StarSU Hide marker")
 }
 
 #[cfg(target_os = "android")]
@@ -93,9 +93,9 @@ fn write_marker() -> Result<()> {
         .open(path)
         .with_context(|| format!("Open {}", path.display()))?;
     file.set_permissions(Permissions::from_mode(0o600))
-        .context("Set FinaSU Hide marker permissions")?;
-    file.flush().context("Write FinaSU Hide marker")?;
-    file.sync_all().context("Sync FinaSU Hide marker")?;
+        .context("Set StarSU Hide marker permissions")?;
+    file.flush().context("Write StarSU Hide marker")?;
+    file.sync_all().context("Sync StarSU Hide marker")?;
     File::open(crate::defs::WORKING_DIR)
         .context("Open working directory")?
         .sync_all()
@@ -108,7 +108,7 @@ fn remove_marker() -> Result<()> {
     match std::fs::remove_file(marker_path()) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error).context("Remove FinaSU Hide marker"),
+        Err(error) => return Err(error).context("Remove StarSU Hide marker"),
     }
     File::open(crate::defs::WORKING_DIR)
         .context("Open working directory")?
@@ -183,7 +183,7 @@ fn apply() -> Result<usize> {
 #[cfg(target_os = "android")]
 fn ensure_root() -> Result<()> {
     if unsafe { libc::geteuid() } != 0 {
-        bail!("Root is required for FinaSU Hide");
+        bail!("Root is required for StarSU Hide");
     }
     Ok(())
 }
@@ -194,17 +194,17 @@ pub fn boot_apply() {
         Ok(false) => return,
         Ok(true) => {}
         Err(error) => {
-            warn!("Inspect FinaSU Hide marker failed: {error:#}");
+            warn!("Inspect StarSU Hide marker failed: {error:#}");
             return;
         }
     }
     if crate::utils::is_safe_mode() {
-        warn!("safe mode, skip FinaSU Hide");
+        warn!("safe mode, skip StarSU Hide");
         return;
     }
     match apply() {
-        Ok(writes) => info!("FinaSU Hide applied {writes} properties"),
-        Err(error) => warn!("Apply FinaSU Hide failed: {error:#}"),
+        Ok(writes) => info!("StarSU Hide applied {writes} properties"),
+        Err(error) => warn!("Apply StarSU Hide failed: {error:#}"),
     }
 }
 
@@ -226,7 +226,7 @@ pub fn run(command: &Command) -> Result<()> {
         Command::Enable => {
             write_marker()?;
             if let Err(error) = apply() {
-                warn!("Apply FinaSU Hide failed: {error:#}");
+                warn!("Apply StarSU Hide failed: {error:#}");
             }
             Ok(())
         }
