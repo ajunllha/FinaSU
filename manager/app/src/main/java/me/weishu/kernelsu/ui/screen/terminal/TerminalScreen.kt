@@ -1,14 +1,20 @@
 package me.weishu.kernelsu.ui.screen.terminal
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +40,8 @@ import me.weishu.kernelsu.ui.util.awaitRootShell
 /**
  * Terminal page: shows the deployed listener script, runs shell commands as
  * root, and lists saved .sh scripts under /data/adb for one-tap execution.
- * Output is shown on screen only; no log file is written.
+ * After every execution a dialog shows the output and exit code (copyable).
+ * No log file is written.
  */
 @Composable
 fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
@@ -42,22 +49,35 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
     val scope = rememberCoroutineScope()
     var command by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
+    var resultTitle by remember { mutableStateOf<String?>(null) }
+    var running by remember { mutableStateOf(false) }
     var scripts by remember { mutableStateOf<List<String>>(emptyList()) }
     val config = remember { AutoReinstall.load(context) }
     val deployDir = AutoReinstall.deployDir(config)
 
-    suspend fun runRoot(cmd: String): String = withContext(Dispatchers.IO) {
+    suspend fun runRoot(cmd: String): Pair<String, Int> = withContext(Dispatchers.IO) {
         runCatching {
             val stdout = ArrayList<String>()
             val stderr = ArrayList<String>()
             val result = awaitRootShell().newJob().add(cmd).to(stdout, stderr).exec()
-            (stdout + stderr).joinToString("\n").ifBlank { "exit=${result.code}" }
-        }.getOrElse { it.message ?: "error" }
+            (stdout + stderr).joinToString("\n") to result.code
+        }.getOrElse { (it.message ?: "error") to -1 }
+    }
+
+    fun execute(title: String, cmd: String) {
+        if (running) return
+        running = true
+        scope.launch {
+            val (out, code) = runRoot(cmd)
+            output = if (out.isBlank()) "exit=$code" else "$out\nexit=$code"
+            resultTitle = title
+            running = false
+        }
     }
 
     LaunchedEffect(isCurrentPage) {
         if (isCurrentPage) {
-            val listed = runRoot(
+            val (listed, _) = runRoot(
                 "ls /data/adb/*.sh /data/adb/*/*.sh 2>/dev/null; ls ${config.scriptDir}/*.sh 2>/dev/null"
             )
             scripts = listed.lines().map { it.trim() }.filter { it.endsWith(".sh") }.distinct()
@@ -81,9 +101,7 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
                     SettingsItem(
                         headlineContent = { Text(stringResource(R.string.terminal_current_script)) },
                         supportingContent = { Text("$deployDir/listener.sh") },
-                        onClick = {
-                            scope.launch { output = runRoot("sh $deployDir/listener.sh reinstall") }
-                        },
+                        onClick = { execute("listener.sh", "sh $deployDir/listener.sh reinstall") },
                     )
                 },
             ),
@@ -96,12 +114,11 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
             singleLine = false,
         )
         Button(
-            onClick = {
-                if (command.isNotBlank()) scope.launch { output = runRoot(command) }
-            },
+            onClick = { if (command.isNotBlank()) execute(command, command) },
+            enabled = !running,
             modifier = Modifier.padding(top = 8.dp),
         ) {
-            Text(stringResource(R.string.terminal_run))
+            Text(stringResource(if (running) R.string.terminal_running else R.string.terminal_run))
         }
         if (scripts.isNotEmpty()) {
             Text(
@@ -114,7 +131,7 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
                         SettingsItem(
                             headlineContent = { Text(script.substringAfterLast('/')) },
                             supportingContent = { Text(script) },
-                            onClick = { scope.launch { output = runRoot("sh '$script'") } },
+                            onClick = { execute(script, "sh '$script'") },
                         )
                     }
                 },
@@ -127,5 +144,42 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
                 modifier = Modifier.padding(top = 16.dp),
             )
         }
+    }
+
+    val title = resultTitle
+    if (title != null) {
+        AlertDialog(
+            onDismissRequest = { resultTitle = null },
+            title = { Text(stringResource(R.string.terminal_result_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(title, fontFamily = FontFamily.Monospace)
+                    Text(
+                        output,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { resultTitle = null }) {
+                    Text(stringResource(R.string.terminal_close))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("StarSU terminal", output))
+                    },
+                ) {
+                    Text(stringResource(R.string.terminal_copy))
+                }
+            },
+        )
     }
 }

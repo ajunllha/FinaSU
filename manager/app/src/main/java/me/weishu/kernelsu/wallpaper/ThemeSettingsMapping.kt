@@ -55,7 +55,7 @@ internal object ThemeSettingsMapping {
     fun writeColors(json: JSONObject, repo: SettingsRepository = SettingsRepositoryImpl()) {
         val color = colors.entries.firstOrNull { it.value == repo.keyColor }?.key
         json.put("customColor", color ?: "indigo")
-        // Arbitrary FinaSU seeds have no FP catalog token. Keep the exact value in an extension.
+        // Arbitrary StarSU seeds have no FP catalog token. Keep the exact value in an extension.
         json.put(KEY_COLOR, repo.keyColor)
         json.put("useSystemDynamicColor", repo.useSystemDynamicColor)
         json.put("colorGenerationMode", repo.colorGenerationMode)

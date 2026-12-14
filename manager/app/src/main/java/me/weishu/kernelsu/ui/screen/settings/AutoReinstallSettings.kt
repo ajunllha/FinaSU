@@ -40,6 +40,7 @@ fun AutoReinstallSettingsSection() {
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(AutoReinstall.load(context)) }
     var editing by remember { mutableStateOf<AutoReinstallField?>(null) }
+    var chainEditing by remember { mutableStateOf(false) }
     val dialogVisible = remember { mutableStateOf(false) }
     val appliedText = stringResource(R.string.auto_reinstall_applied)
     val failedText = stringResource(R.string.auto_reinstall_apply_failed)
@@ -141,6 +142,67 @@ fun AutoReinstallSettingsSection() {
                     items = volumeItems,
                     selectedIndex = volumeValues.indexOf(config.volumeKey).coerceAtLeast(0),
                     onItemSelected = { update(config.copy(volumeKey = volumeValues[it])) },
+                )
+            }
+            add {
+                val counts = listOf(1, 2, 3, 4, 5)
+                SettingsDropdown(
+                    title = stringResource(R.string.auto_reinstall_press_count),
+                    summary = "${config.volumePressCount}",
+                    items = counts.map { "$it" },
+                    selectedIndex = counts.indexOf(config.volumePressCount).coerceAtLeast(0),
+                    onItemSelected = { update(config.copy(volumePressCount = counts[it])) },
+                )
+            }
+            add {
+                val windows = listOf(800, 1500, 2500, 4000)
+                SettingsDropdown(
+                    title = stringResource(R.string.auto_reinstall_press_window),
+                    summary = "${config.volumePressWindowMs}ms",
+                    items = windows.map { "${it}ms" },
+                    selectedIndex = windows.indexOf(config.volumePressWindowMs).coerceAtLeast(0),
+                    onItemSelected = { update(config.copy(volumePressWindowMs = windows[it])) },
+                )
+            }
+            add {
+                val longs = listOf(0, 1, 2, 3, 5)
+                SettingsDropdown(
+                    title = stringResource(R.string.auto_reinstall_long_press),
+                    summary = "${config.volumeLongPressSeconds}s",
+                    items = longs.map { "${it}s" },
+                    selectedIndex = longs.indexOf(config.volumeLongPressSeconds).coerceAtLeast(0),
+                    onItemSelected = { update(config.copy(volumeLongPressSeconds = longs[it])) },
+                )
+            }
+            add {
+                val delays = listOf(0, 1, 3, 5, 10, 30)
+                SettingsDropdown(
+                    title = stringResource(R.string.auto_reinstall_trigger_delay),
+                    summary = "${config.triggerDelaySeconds}s",
+                    items = delays.map { "${it}s" },
+                    selectedIndex = delays.indexOf(config.triggerDelaySeconds).coerceAtLeast(0),
+                    onItemSelected = { update(config.copy(triggerDelaySeconds = delays[it])) },
+                )
+            }
+            add {
+                val modes = listOf("any", "all")
+                val modeItems = listOf(
+                    stringResource(R.string.auto_reinstall_condition_any),
+                    stringResource(R.string.auto_reinstall_condition_all),
+                )
+                SettingsDropdown(
+                    title = stringResource(R.string.auto_reinstall_condition_mode),
+                    summary = modeItems[modes.indexOf(config.conditionMode).coerceAtLeast(0)],
+                    items = modeItems,
+                    selectedIndex = modes.indexOf(config.conditionMode).coerceAtLeast(0),
+                    onItemSelected = { update(config.copy(conditionMode = modes[it])) },
+                )
+            }
+            add {
+                SettingsItem(
+                    headlineContent = { Text(stringResource(R.string.auto_reinstall_action_chain)) },
+                    supportingContent = { Text(config.actionChain.replace(",", " -> ")) },
+                    onClick = { chainEditing = true },
                 )
             }
             add {
@@ -250,6 +312,64 @@ fun AutoReinstallSettingsSection() {
             }
         },
     )
+
+    if (chainEditing) {
+        var chain by remember {
+            mutableStateOf(config.actionChain.split(",").map { it.trim() }.filter { it in actionValues })
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { chainEditing = false },
+            title = { Text(stringResource(R.string.auto_reinstall_action_chain)) },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    actionValues.forEachIndexed { index, value ->
+                        androidx.compose.foundation.layout.Row(
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = value in chain,
+                                onCheckedChange = { checked ->
+                                    chain = if (checked) chain + value else chain - value
+                                },
+                            )
+                            Text(actionItems[index], modifier = Modifier.weight(1f))
+                            val pos = chain.indexOf(value)
+                            androidx.compose.material3.TextButton(
+                                enabled = pos > 0,
+                                onClick = {
+                                    chain = chain.toMutableList().also {
+                                        val tmp = it[pos - 1]; it[pos - 1] = it[pos]; it[pos] = tmp
+                                    }
+                                },
+                            ) { Text("↑") }
+                            androidx.compose.material3.TextButton(
+                                enabled = pos >= 0 && pos < chain.lastIndex,
+                                onClick = {
+                                    chain = chain.toMutableList().also {
+                                        val tmp = it[pos + 1]; it[pos + 1] = it[pos]; it[pos] = tmp
+                                    }
+                                },
+                            ) { Text("↓") }
+                        }
+                    }
+                    Text(chain.joinToString(" -> ").ifBlank { "-" })
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        chainEditing = false
+                        if (chain.isNotEmpty()) {
+                            update(config.copy(actionChain = chain.joinToString(","), triggerAction = chain.first()))
+                        }
+                    },
+                ) { Text("OK") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { chainEditing = false }) { Text("Cancel") }
+            },
+        )
+    }
 
     val field = editing
     if (field != null) {
