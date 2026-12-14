@@ -203,6 +203,32 @@ android {
     }
 }
 
+// StarSU launcher/splash artwork is stored as base64 text (starsu-icons/) and
+// decoded into a generated resource directory at build time.
+val starSuIconDir = layout.projectDirectory.dir("starsu-icons")
+val starSuResDir = layout.buildDirectory.dir("generated/starsuRes")
+val decodeStarSuIcons by tasks.registering {
+    inputs.dir(starSuIconDir)
+    outputs.dir(starSuResDir)
+    doLast {
+        val target = starSuResDir.get().dir("mipmap-xxxhdpi").asFile
+        target.mkdirs()
+        starSuIconDir.asFile.listFiles { f -> f.name.endsWith(".png.b64") }?.forEach { encoded ->
+            val name = encoded.name.removeSuffix(".b64")
+            val bytes = java.util.Base64.getMimeDecoder().decode(encoded.readText())
+            target.resolve(name).writeBytes(bytes)
+        }
+    }
+}
+android {
+    sourceSets {
+        getByName("main") {
+            res.srcDir(starSuResDir)
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(decodeStarSuIcons) }
+
 androidComponents {
     onVariants(selector().withBuildType("release")) {
         it.packaging.resources.excludes.addAll(listOf("META-INF/**", "kotlin/**", "**.bin"))
