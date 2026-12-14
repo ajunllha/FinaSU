@@ -209,9 +209,9 @@ val starSuIconDir = layout.projectDirectory.dir("starsu-icons")
 val starSuResDir = layout.buildDirectory.dir("generated/starsuRes")
 val starSuAssetsDir = layout.buildDirectory.dir("generated/starsuAssets")
 val decodeStarSuIcons by tasks.registering {
-    inputs.dir(starSuIconDir)
-    outputs.dir(starSuResDir)
-    outputs.dir(starSuAssetsDir)
+    inputs.dir(starSuIconDir.asFile)
+    outputs.dir(starSuResDir.get().asFile)
+    outputs.dir(starSuAssetsDir.get().asFile)
     doLast {
         val target = starSuResDir.get().dir("mipmap-xxxhdpi").asFile
         target.mkdirs()
@@ -232,8 +232,8 @@ val decodeStarSuIcons by tasks.registering {
 android {
     sourceSets {
         getByName("main") {
-            res.srcDir(starSuResDir)
-            assets.srcDir(starSuAssetsDir)
+            res.srcDir(starSuResDir.get().asFile)
+            assets.srcDir(starSuAssetsDir.get().asFile)
         }
     }
 }
