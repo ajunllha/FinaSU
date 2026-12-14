@@ -218,12 +218,20 @@ val decodeStarSuIcons by tasks.registering {
             val bytes = java.util.Base64.getMimeDecoder().decode(encoded.readText())
             target.resolve(name).writeBytes(bytes)
         }
+        val assetTarget = starSuResDir.get().dir("assets/starsu-bg").asFile
+        assetTarget.mkdirs()
+        starSuIconDir.asFile.listFiles { f -> f.name.endsWith(".jpg.b64") }?.forEach { encoded ->
+            val name = encoded.name.removeSuffix(".b64")
+            val bytes = java.util.Base64.getMimeDecoder().decode(encoded.readText())
+            assetTarget.resolve(name).writeBytes(bytes)
+        }
     }
 }
 android {
     sourceSets {
         getByName("main") {
             res.srcDir(starSuResDir)
+            assets.srcDir(starSuResDir.dir("assets"))
         }
     }
 }

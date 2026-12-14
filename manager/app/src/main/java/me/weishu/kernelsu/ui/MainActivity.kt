@@ -244,6 +244,9 @@ open class MainActivity : FragmentActivity() {
         }
 
         WallpaperConfig.load(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            me.weishu.kernelsu.wallpaper.StarSuBackgrounds.seedIfNeeded(this@MainActivity)
+        }
         FontConfig.load(this)
         ProfileConfig.load(this)
         // Activity recreation must not overwrite a slider edit still waiting for its debounce.

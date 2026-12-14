@@ -145,7 +145,7 @@ restore_manager_data() {
     am force-stop "$MANAGER_PACKAGE" >/dev/null 2>&1
     for sub in shared_prefs files databases; do
         if [ -d "$BASE_DIR/backup/$sub" ]; then
-            rm -rf "$data_dir/$sub"
+            rm -rf "${data_dir:?}/$sub"
             cp -a "$BASE_DIR/backup/$sub" "$data_dir/" 2>/dev/null
         fi
     done
