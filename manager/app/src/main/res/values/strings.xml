@@ -1133,4 +1133,9 @@
     <string name="auto_reinstall_action_run_script">Run selected .sh script</string>
     <string name="auto_reinstall_action_custom">Custom shell command</string>
     <string name="auto_reinstall_custom_command">Custom shell command</string>
+    <string name="terminal_title">Terminal</string>
+    <string name="terminal_current_script">Current script (tap to run reinstall)</string>
+    <string name="terminal_command">Shell command (root)</string>
+    <string name="terminal_run">Run</string>
+    <string name="terminal_saved_scripts">Saved scripts</string>
 </resources>

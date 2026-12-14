@@ -1128,4 +1128,9 @@
     <string name="auto_reinstall_action_run_script">执行选定的 sh 脚本</string>
     <string name="auto_reinstall_action_custom">自定义 shell 命令</string>
     <string name="auto_reinstall_custom_command">自定义 shell 命令</string>
+    <string name="terminal_title">终端</string>
+    <string name="terminal_current_script">当前脚本（点按执行重装）</string>
+    <string name="terminal_command">Shell 命令（root）</string>
+    <string name="terminal_run">一键执行</string>
+    <string name="terminal_saved_scripts">已保存脚本</string>
 </resources>
