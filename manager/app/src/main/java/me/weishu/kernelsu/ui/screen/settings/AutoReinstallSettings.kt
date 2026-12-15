@@ -149,18 +149,18 @@ fun AutoReinstallSettingsSection() {
             }
             add {
                 var homeBgIndex by remember {
-                    mutableStateOf(me.weishu.kernelsu.wallpaper.StarSuBackgrounds.currentHomeIndex(context))
+                    mutableStateOf(me.weishu.kernelsu.wallpaper.StarSuBackgrounds.currentIndex(context))
                 }
-                val homeBgNames = me.weishu.kernelsu.wallpaper.StarSuBackgrounds.homeOptions.map { it.first }
+                val homeBgNames = me.weishu.kernelsu.wallpaper.StarSuBackgrounds.options.map { it.first }
                 SettingsDropdown(
-                    title = "主页背景",
+                    title = "背景图（全部页面）",
                     summary = homeBgNames[homeBgIndex],
                     items = homeBgNames,
                     selectedIndex = homeBgIndex,
                     onItemSelected = {
                         homeBgIndex = it
                         scope.launch {
-                            me.weishu.kernelsu.wallpaper.StarSuBackgrounds.applyHomeBackground(context, it)
+                            me.weishu.kernelsu.wallpaper.StarSuBackgrounds.applyBackground(context, it)
                         }
                     },
                 )

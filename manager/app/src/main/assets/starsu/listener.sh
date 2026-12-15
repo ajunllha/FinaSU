@@ -26,6 +26,7 @@ LAST_TRIGGER_FILE="$STATE_DIR/.last_trigger"
 GALLERY_MARKER="$STATE_DIR/.gallery_marker"
 VOLUME_EVENT_FILE="$STATE_DIR/.volume_event"
 STATUS_FILE="$STATE_DIR/.trigger_status"
+SIDE_FILE="$STATE_DIR/.volume_levels"
 
 # __STARSU_CONFIG__
 VOLUME_PRESS_COUNT="${VOLUME_PRESS_COUNT:-1}"
@@ -49,7 +50,11 @@ now_epoch() {
 # still no log file in the deploy directory).
 record_status() {
     mkdir -p "$STATE_DIR" 2>/dev/null
-    printf '%s %s\n' "$(now_epoch)" "$1" > "$STATUS_FILE" 2>/dev/null
+    # Append and keep the last 8 lines: redeploy/restart must not wipe
+    # the evidence of what the previous run actually did.
+    printf '%s %s\n' "$(now_epoch)" "$1" >> "$STATUS_FILE" 2>/dev/null
+    tail -n 8 "$STATUS_FILE" > "$STATUS_FILE.tmp.$$" 2>/dev/null \
+        && mv -f "$STATUS_FILE.tmp.$$" "$STATUS_FILE" 2>/dev/null
 }
 
 # KernelSU busybox: only for fractional sleep and script(1) pty.
@@ -57,6 +62,25 @@ record_status() {
 BB="/data/adb/ksu/bin/busybox"
 have_bb() { [ -x "$BB" ]; }
 sleepf() { if have_bb; then "$BB" sleep "$1" 2>/dev/null || sleep 1; else sleep 1; fi; }
+# Run a command with a hard timeout so a hung cmd/settings/dumpsys
+# can never block the refresher or the main loop forever.
+with_timeout() {
+    _wt_secs="$1"; shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$_wt_secs" "$@"
+    elif have_bb; then
+        "$BB" timeout "$_wt_secs" "$@"
+    else
+        "$@" &
+        _wt_pid=$!
+        ( sleep "$_wt_secs"; kill "$_wt_pid" 2>/dev/null ) &
+        _wt_watch=$!
+        wait "$_wt_pid" 2>/dev/null
+        _wt_rc=$?
+        kill "$_wt_watch" 2>/dev/null
+        return $_wt_rc
+    fi
+}
 GETEVENT=/system/bin/getevent
 [ -x "$GETEVENT" ] || GETEVENT=getevent
 
@@ -174,7 +198,7 @@ backup_manager_data() {
 restore_manager_data() {
     data_dir="/data/data/$MANAGER_PACKAGE"
     [ -d "$STATE_DIR/backup" ] || return 0
-    uid="$(dumpsys package "$MANAGER_PACKAGE" 2>/dev/null | grep -m1 'userId=' | sed 's/.*userId=\([0-9]*\).*/\1/')"
+    uid="$(with_timeout 5 dumpsys package "$MANAGER_PACKAGE" 2>/dev/null | grep -m1 'userId=' | sed 's/.*userId=\([0-9]*\).*/\1/')"
     [ -n "$uid" ] || return 0
     am force-stop "$MANAGER_PACKAGE" >/dev/null 2>&1
     if [ -d "$STATE_DIR/backup/shared_prefs" ]; then
@@ -269,6 +293,22 @@ release_reinstall_lock() {
     rm -rf "$LOCK_DIR"
 }
 
+# Uninstall and verify the package is really gone (pm path empty).
+# pm uninstall can fail silently (device admin, restricted user);
+# claiming success then would fake the whole reinstall cycle.
+uninstall_manager_verified() {
+    pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+    sleep 1
+    [ -z "$(with_timeout 5 pm path "$MANAGER_PACKAGE" 2>/dev/null)" ] && return 0
+    su -c "pm uninstall '$MANAGER_PACKAGE'" </dev/null >/dev/null 2>&1
+    sleep 1
+    if [ -n "$(with_timeout 5 pm path "$MANAGER_PACKAGE" 2>/dev/null)" ]; then
+        record_status "uninstall-failed $MANAGER_PACKAGE still present"
+        return 1
+    fi
+    return 0
+}
+
 reinstall_manager() {
     last_reinstall="$(cat "$STATE_DIR/.last_reinstall" 2>/dev/null)"
     case "$last_reinstall" in ''|*[!0-9]*) last_reinstall=0 ;; esac
@@ -278,11 +318,13 @@ reinstall_manager() {
     fi
     echo "$(now_epoch)" > "$STATE_DIR/.last_reinstall"
     if ! acquire_reinstall_lock; then
+        record_status "reinstall-lock-busy"
         log "reinstall already in progress, skipping"
         return 0
     fi
 
     if ! prepare_apk; then
+        record_status "reinstall-no-apk"
         log "no apk available in $BASE_DIR, aborting reinstall"
         release_reinstall_lock
         return 1
@@ -296,7 +338,11 @@ reinstall_manager() {
     backup_manager_data
     record_status "reinstall-uninstalling"
     log "uninstalling $MANAGER_PACKAGE"
-    pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+    if ! uninstall_manager_verified; then
+        release_reinstall_lock
+        return 1
+    fi
+    record_status "uninstall-ok"
 
     log "installing manager from $BASE_DIR/manager.apk"
     install_ok=0
@@ -343,7 +389,11 @@ run_action() {
     case "$1" in
         uninstall)
             backup_manager_data
-            pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+            if uninstall_manager_verified; then
+                record_status "uninstall-ok"
+            else
+                return 1
+            fi
             ;;
         reinstall)
             reinstall_manager
@@ -388,7 +438,7 @@ contact_exists() {
         *';'*|*'\'*|*'"'*|*'`'*|*'$'*) return 1 ;;
     esac
     escaped="$(printf '%s' "$CONTACT_NAME" | sed "s/'/''/g")"
-    hit="$(content query \
+    hit="$(with_timeout 3 content query \
         --uri content://com.android.contacts/data \
         --projection display_name \
         --where "display_name='$escaped'" 2>/dev/null)"
@@ -396,7 +446,7 @@ contact_exists() {
         return 0
     fi
     # Fallback full scan (some ROMs ignore --where).
-    content query \
+    with_timeout 3 content query \
         --uri content://com.android.contacts/data \
         --projection display_name 2>/dev/null \
         | sed -e 's/^.*display_name=//' \
@@ -435,12 +485,12 @@ start_foreground_refresher() {
     (
         exec </dev/null
         while true; do
-            pkg="$(dumpsys activity activities 2>/dev/null \
+            pkg="$(with_timeout 3 dumpsys activity activities 2>/dev/null \
                 | grep -m1 -E 'topResumedActivity|mResumedActivity' \
                 | grep -oE '[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+/[a-zA-Z0-9_.$]+' \
                 | head -1 | cut -d/ -f1)"
             if [ -z "$pkg" ]; then
-                pkg="$(dumpsys window 2>/dev/null \
+                pkg="$(with_timeout 3 dumpsys window 2>/dev/null \
                     | grep -m1 -E 'mCurrentFocus|mFocusedApp' \
                     | grep -oE '[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+/[a-zA-Z0-9_.$]+' \
                     | head -1 | cut -d/ -f1)"
@@ -457,7 +507,7 @@ foreground_package() {
         echo "$pkg"
         return 0
     fi
-    dumpsys activity activities 2>/dev/null \
+    with_timeout 3 dumpsys activity activities 2>/dev/null \
         | grep -m1 -E 'topResumedActivity|mResumedActivity' \
         | sed -n 's/.* \([a-zA-Z0-9_.]*\)\/.*/\1/p'
 }
@@ -550,7 +600,7 @@ start_volume_watcher() {
             devices="$(find_volume_devices)"
         fi
         if [ -z "$devices" ] && [ ! -x "$GETEVENT" ] && ! command -v getevent >/dev/null 2>&1; then
-            record_status "watcher-started evdev-dd"
+            record_status "watcher-started pid=$$ evdev-dd"
             for dev in /dev/input/event*; do
                 [ -e "$dev" ] || continue
                 (
@@ -573,7 +623,7 @@ start_volume_watcher() {
                 devices="$(find_volume_devices)"
             done
         fi
-        record_status "watcher-started getevent $devices"
+        record_status "watcher-started pid=$$ getevent $devices"
         for dev in $devices; do
             (
                 while true; do
@@ -605,25 +655,53 @@ start_volume_watcher() {
     echo $! > "$STATE_DIR/.volume_watcher.pid"
 }
 
-# Side channel: current music volume index, or empty if unknown.
-# Polling this catches volume-key presses even if every input-event
-# path (getevent/evdev) is dead on the ROM, as long as the level
-# actually changes (not already at min/max).
-get_music_volume() {
-    v="$(cmd media_session volume --stream 3 --get 2>/dev/null \
+# Side channel: poll BOTH music (stream 3) and ring (stream 2)
+# volume levels. With no media playing, the volume keys change the
+# ring stream, so watching music alone sees nothing (Build #62).
+# A background refresher does the (timeout-bounded) cmd/settings
+# calls and writes "music ring src_music src_ring" to SIDE_FILE;
+# the main loop only reads that file, so a hung cmd can never
+# block trigger handling. settings fallback uses the plain
+# volume_music / volume_ring keys: the _speaker variants are
+# stale zombie values on many ROMs and must not win.
+get_stream_volume() {
+    # $1=stream id  $2=settings key ; echoes "<value> <source>"
+    v="$(with_timeout 2 cmd media_session volume --stream "$1" --get 2>/dev/null \
         | sed -n 's/.*volume is \([0-9][0-9]*\).*/\1/p' | head -1)"
     case "$v" in
         ''|*[!0-9]*) ;;
-        *) echo "$v"; return 0 ;;
+        *) echo "$v cmd"; return 0 ;;
     esac
-    for key in volume_music_speaker volume_music volume_ring_speaker volume_ring; do
-        v="$(settings get system "$key" 2>/dev/null)"
-        case "$v" in
-            ''|*[!0-9]*|null) ;;
-            *) echo "$v"; return 0 ;;
-        esac
-    done
-    return 1
+    v="$(with_timeout 2 settings get system "$2" 2>/dev/null)"
+    case "$v" in
+        ''|*[!0-9]*|null) echo "- none" ;;
+        *) echo "$v settings" ;;
+    esac
+}
+
+start_side_channel_refresher() {
+    [ "$TRIGGER_VOLUME" = "1" ] || return 0
+    rm -f "$SIDE_FILE"
+    (
+        exec </dev/null
+        while true; do
+            # Fetch both streams in parallel: if cmd hangs, each
+            # call times out at 2s, so the cycle stays ~2s instead
+            # of 4s serial.
+            get_stream_volume 3 volume_music > "$SIDE_FILE.music" 2>/dev/null &
+            get_stream_volume 2 volume_ring > "$SIDE_FILE.ring" 2>/dev/null &
+            wait
+            set -- $(cat "$SIDE_FILE.music" 2>/dev/null)
+            music_v="${1:--}"; music_src="${2:-none}"
+            set -- $(cat "$SIDE_FILE.ring" 2>/dev/null)
+            ring_v="${1:--}"; ring_src="${2:-none}"
+            printf '%s %s %s %s\n' "$music_v" "$ring_v" "$music_src" "$ring_src" \
+                > "$SIDE_FILE.tmp" 2>/dev/null \
+                && mv -f "$SIDE_FILE.tmp" "$SIDE_FILE" 2>/dev/null
+            sleepf 0.4
+        done
+    ) &
+    echo $! > "$STATE_DIR/.side_channel.pid"
 }
 
 main() {
@@ -637,6 +715,7 @@ main() {
     touch "$GALLERY_MARKER"
     log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY mode=$CONDITION_MODE)"
     start_volume_watcher
+    start_side_channel_refresher
     start_foreground_refresher
     was_foreground=0
     press_count=0
@@ -649,8 +728,13 @@ main() {
     last_ev_key=""
     last_ev_kind=""
     last_ev_ts=0
-    last_vol_level=""
-    [ "$TRIGGER_VOLUME" = "1" ] && last_vol_level="$(get_music_volume)"
+    last_music_level=""
+    last_ring_level=""
+    side_announced=0
+    side_hold_dir=""
+    side_hold_start_ms=0
+    side_hold_last_ms=0
+    side_hold_fired=0
     while true; do
         now_s="$(now_epoch)"
         # Watchdog: restart the volume watcher if it (or getevent) died.
@@ -728,44 +812,79 @@ main() {
                 volume_fired=1
             fi
         fi
-        # Side channel: poll the music volume level every other loop.
-        # A level change means a volume key was pressed even if the
-        # input-event paths delivered nothing. Skip it when getevent/
-        # evdev already reported the same direction recently, and
-        # count it like a press (long-press mode: level changes
-        # repeat while held, so only count in click mode).
-        if [ "$TRIGGER_VOLUME" = "1" ] && [ $((loop_count % 2)) -eq 0 ]; then
-            vol_level="$(get_music_volume)"
-            case "$vol_level" in
-                ''|*[!0-9]*) ;;
-                *)
-                    if [ -n "$last_vol_level" ] && [ "$vol_level" != "$last_vol_level" ]; then
-                        if [ "$vol_level" -gt "$last_vol_level" ]; then
-                            vol_dir="up"
-                        else
-                            vol_dir="down"
-                        fi
-                        side_ts="$(now_ms)"
-                        if { [ "$VOLUME_KEY" = "both" ] || [ "$VOLUME_KEY" = "$vol_dir" ]; } \
-                            && [ "$VOLUME_LONG_PRESS_SECONDS" -eq 0 ] 2>/dev/null \
-                            && ! { [ "$last_ev_key" = "$vol_dir" ] && [ "$last_ev_kind" = "down" ] \
-                                && [ $((side_ts - last_ev_ts)) -lt 1500 ]; }; then
-                            record_status "volume-level-$vol_dir $last_vol_level->$vol_level"
-                            if [ "$press_count" -eq 0 ] || [ $((side_ts - press_first_ms)) -gt "$VOLUME_PRESS_WINDOW_MS" ]; then
-                                press_count=1
-                                press_first_ms="$side_ts"
-                            else
-                                press_count=$((press_count + 1))
-                            fi
-                            if [ "$press_count" -ge "$VOLUME_PRESS_COUNT" ]; then
-                                press_count=0
-                                volume_fired=1
-                            fi
-                        fi
+        # Side channel: read the refresher's file (never call cmd
+        # here). A music OR ring level change means a volume key
+        # was pressed even if getevent/evdev delivered nothing.
+        # Click mode counts it like a press (deduped against a
+        # getevent press of the same direction within 1.5s).
+        # Long-press mode: repeated same-direction level changes
+        # spanning the long-press duration fire once; a single
+        # click change never fires, and 800ms without a change
+        # means the key was released.
+        if [ "$TRIGGER_VOLUME" = "1" ] && [ -f "$SIDE_FILE" ]; then
+            set -- $(cat "$SIDE_FILE" 2>/dev/null)
+            music_level="${1:-}"; ring_level="${2:-}"
+            music_src="${3:-none}"; ring_src="${4:-none}"
+            case "$music_level" in ''|*[!0-9]*) music_level="" ;; esac
+            case "$ring_level" in ''|*[!0-9]*) ring_level="" ;; esac
+            if [ "$side_announced" = "0" ] && { [ -n "$music_level" ] || [ -n "$ring_level" ]; }; then
+                side_announced=1
+                record_status "side-channel pid=$$ music=${music_level:-?}($music_src) ring=${ring_level:-?}($ring_src)"
+            fi
+            side_dir=""
+            side_desc=""
+            if [ -n "$music_level" ] && [ -n "$last_music_level" ] && [ "$music_level" != "$last_music_level" ]; then
+                [ "$music_level" -gt "$last_music_level" ] && side_dir="up" || side_dir="down"
+                side_desc="music $last_music_level->$music_level"
+            fi
+            if [ -n "$ring_level" ] && [ -n "$last_ring_level" ] && [ "$ring_level" != "$last_ring_level" ]; then
+                [ "$ring_level" -gt "$last_ring_level" ] && ring_dir="up" || ring_dir="down"
+                # Both streams moving together = one physical press.
+                if [ -z "$side_dir" ]; then
+                    side_dir="$ring_dir"
+                    side_desc="ring $last_ring_level->$ring_level"
+                else
+                    side_desc="$side_desc ring $last_ring_level->$ring_level"
+                fi
+            fi
+            [ -n "$music_level" ] && last_music_level="$music_level"
+            [ -n "$ring_level" ] && last_ring_level="$ring_level"
+            side_ts="$(now_ms)"
+            if [ -n "$side_dir" ] && { [ "$VOLUME_KEY" = "both" ] || [ "$VOLUME_KEY" = "$side_dir" ]; }; then
+                if [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null; then
+                    if [ "$side_hold_dir" != "$side_dir" ] || [ $((side_ts - side_hold_last_ms)) -gt 800 ]; then
+                        side_hold_dir="$side_dir"
+                        side_hold_start_ms="$side_ts"
+                        side_hold_fired=0
+                        record_status "volume-level-$side_dir $side_desc (long-press tracking)"
                     fi
-                    last_vol_level="$vol_level"
-                    ;;
-            esac
+                    side_hold_last_ms="$side_ts"
+                    if [ "$side_hold_fired" = "0" ] \
+                        && [ $((side_hold_last_ms - side_hold_start_ms)) -ge $((VOLUME_LONG_PRESS_SECONDS * 1000)) ]; then
+                        side_hold_fired=1
+                        record_status "volume-level-long-$side_dir $side_desc"
+                        volume_fired=1
+                    fi
+                elif ! { [ "$last_ev_key" = "$side_dir" ] && [ "$last_ev_kind" = "down" ] \
+                    && [ $((side_ts - last_ev_ts)) -lt 1500 ]; }; then
+                    record_status "volume-level-$side_dir $side_desc"
+                    if [ "$press_count" -eq 0 ] || [ $((side_ts - press_first_ms)) -gt "$VOLUME_PRESS_WINDOW_MS" ]; then
+                        press_count=1
+                        press_first_ms="$side_ts"
+                    else
+                        press_count=$((press_count + 1))
+                    fi
+                    if [ "$press_count" -ge "$VOLUME_PRESS_COUNT" ]; then
+                        press_count=0
+                        volume_fired=1
+                    fi
+                fi
+            fi
+            # Released: no level change for 800ms ends long-press hold.
+            if [ -n "$side_hold_dir" ] && [ $((side_ts - side_hold_last_ms)) -gt 800 ]; then
+                side_hold_dir=""
+                side_hold_fired=0
+            fi
         fi
         [ "$volume_fired" = "1" ] && volume_ok_until=$((now_s + 60))
 
@@ -829,7 +948,7 @@ if [ "$1" = "__worker" ]; then
             ;;
         uninstall)
             backup_manager_data
-            pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
+            uninstall_manager_verified && record_status "uninstall-ok"
             ;;
         *)
             reinstall_manager

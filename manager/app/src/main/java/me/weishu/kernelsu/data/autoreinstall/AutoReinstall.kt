@@ -281,17 +281,21 @@ object AutoReinstall {
                     // listener is started). pkill -P reaps their
                     // getevent children by parent pid.
                     "kill_tree() { for c in \$(pgrep -P \$1 2>/dev/null); do kill_tree \$c; done; kill \$1 2>/dev/null; }; " +
-                    "for f in .volume_watcher.pid listener.pid; do " +
+                    "for f in .volume_watcher.pid .side_channel.pid listener.pid; do " +
                     "[ -f /data/local/tmp/.starsu/\$f ] && { p=\$(cat /data/local/tmp/.starsu/\$f); " +
                     "case \$p in ''|*[!0-9]*) p= ;; esac; " +
                     "if [ -n \"\$p\" ] && tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
                     "then kill_tree \$p; fi; }; done; " +
                     // Clear residual locks/state from a killed listener so
                     // the next trigger is not skipped as "in progress".
+                    // Keep .trigger_status and .last_trigger across
+                    // redeploys: ensureRunning runs on every app start
+                    // and used to destroy the evidence of the last
+                    // trigger attempt (and reset the cooldown).
                     "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
                     "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
+                    "/data/local/tmp/.starsu/.side_channel.pid /data/local/tmp/.starsu/.volume_levels " +
                     "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
-                    "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.trigger_status " +
                     "/data/local/tmp/.starsu/.watcher_first_event; true"
             )
             if (!runRoot(commands.toString(), "部署文件复制")) return@runCatching false
@@ -313,16 +317,14 @@ object AutoReinstall {
                     "has_event_src() { for c in \$(pgrep -P \$1 2>/dev/null); do " +
                         "if tr '\\0' ' ' < /proc/\$c/cmdline 2>/dev/null | grep -Eq '[g]etevent -l|[d]d if=/dev/input'; " +
                         "then return 0; fi; has_event_src \$c && return 0; done; return 1; }; " +
-                        // status_ok: trigger_status was cleared at deploy,
-                        // so a watcher-started/first-event line proves this
-                        // run's watcher came up; a getevent-exited line
-                        // proves the opposite. This covers ROMs where
-                        // pgrep -P cannot walk the watcher tree (the
-                        // Build #57 false "部署失败" toast while the
-                        // status already showed watcher-started).
-                        "status_ok() { s=\$(cat /data/local/tmp/.starsu/.trigger_status 2>/dev/null); " +
-                        "case \$s in *watcher-getevent-exited*|*watcher-evdev-exited*|*watcher-no-volume-device*) return 1;; " +
-                        "*watcher-started*|*watcher-first-event*) return 0;; *) return 1;; esac; }; " +
+                        // status_ok: trigger_status is kept across
+                        // redeploys, so freshness is proven by the
+                        // listener pid embedded in this run's
+                        // watcher-started / side-channel status line.
+                        // The side channel alone is a valid trigger
+                        // path even if getevent is dead on this ROM.
+                        "status_ok() { grep -Eq \"(watcher-started|side-channel) pid=\$1( |\$)\" " +
+                        "/data/local/tmp/.starsu/.trigger_status 2>/dev/null; }; " +
                         "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
                         "ok=1; for i in 1 2 3 4 5; do sleep 1; " +
                         "p=\$(cat /data/local/tmp/.starsu/listener.pid 2>/dev/null); " +
@@ -331,7 +333,7 @@ object AutoReinstall {
                         "tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
                         "then " +
                         "if [ \"${if (config.triggerVolume) 1 else 0}\" = 1 ]; then " +
-                        "if [ -n \"\$w\" ] && kill -0 \"\$w\" 2>/dev/null && { has_event_src \$w || { [ \$i -ge 3 ] && status_ok; }; }; " +
+                        "if [ -n \"\$w\" ] && kill -0 \"\$w\" 2>/dev/null && { has_event_src \$w || { [ \$i -ge 3 ] && status_ok \$p; }; }; " +
                         "then ok=0; break; fi; " +
                         "else ok=0; break; fi; " +
                         "fi; done; [ \$ok -eq 0 ]",
@@ -380,7 +382,10 @@ object AutoReinstall {
             val result = awaitRootShell().newJob()
                 .add("cat /data/local/tmp/.starsu/.trigger_status 2>/dev/null; true")
                 .to(stdout, ArrayList()).exec()
-            if (result.isSuccess) stdout.joinToString(" ").trim().ifBlank { null } else null
+            if (result.isSuccess) {
+                stdout.map { it.trim() }.filter { it.isNotEmpty() }
+                    .takeLast(4).joinToString(" | ").ifBlank { null }
+            } else null
         }.getOrNull()
     }
 
