@@ -19,6 +19,33 @@ object StarSuBackgrounds {
     private const val KEY_SEEDED = "seeded_v1"
     private const val KEY_SEEDED_V2 = "seeded_v2_home_photo"
 
+    /** Switchable home-page backgrounds (settings -> 功能 -> 主页背景). */
+    val homeOptions = listOf(
+        "窗边背影" to "starsu-bg/bg_home.jpg",
+        "蓝色长发" to "starsu-bg/bg_home2.jpg",
+        "夜晚抱膝" to "starsu-bg/bg_home3.jpg",
+    )
+    private const val KEY_HOME_INDEX = "home_bg_index"
+
+    fun currentHomeIndex(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_HOME_INDEX, 0).coerceIn(0, homeOptions.lastIndex)
+
+    suspend fun applyHomeBackground(context: Context, index: Int) {
+        val safe = index.coerceIn(0, homeOptions.lastIndex)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_HOME_INDEX, safe)
+            .putBoolean(KEY_SEEDED, true).putBoolean(KEY_SEEDED_V2, true).apply()
+        runCatching {
+            val staged = File(context.cacheDir, "starsu-bg-home-$safe.jpg")
+            context.assets.open(homeOptions[safe].second).use { input ->
+                staged.outputStream().use { input.copyTo(it) }
+            }
+            WallpaperManager.savePageBackground(context, WallpaperConfig.PAGE_HOME, Uri.fromFile(staged))
+            staged.delete()
+        }.onFailure { Log.w(TAG, "applying home background failed", it) }
+    }
+
     private val pageAssets = listOf(
         WallpaperConfig.PAGE_HOME to "starsu-bg/bg_home.jpg",
         WallpaperConfig.PAGE_SUPERUSER to "starsu-bg/bg_starry.jpg",
