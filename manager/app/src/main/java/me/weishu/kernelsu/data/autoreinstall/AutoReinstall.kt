@@ -3,6 +3,8 @@ package me.weishu.kernelsu.data.autoreinstall
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import java.io.File
@@ -26,6 +28,15 @@ import java.io.File
 object AutoReinstall {
 
     private const val TAG = "AutoReinstall"
+
+    /** Serializes apply() so app-start ensureRunning and settings toggles
+     *  cannot kill each other's listener / pid files mid-deploy. */
+    private val applyMutex = Mutex()
+
+    /** Human-readable stage of the last apply() failure, for the UI toast. */
+    @Volatile
+    var lastFailureStage: String? = null
+        private set
     const val DEFAULT_DEPLOY_PATH = "/data/adb"
 
     /** Directory that holds the APK copy, listener, config and backup. */
@@ -188,22 +199,35 @@ object AutoReinstall {
         setsid sh "${'$'}BASE_DIR/listener.sh" </dev/null >/dev/null 2>&1 &
     """.trimIndent() + "\n"
 
-    private suspend fun runRoot(command: String): Boolean = withContext(Dispatchers.IO) {
-        val stdout = ArrayList<String>()
-        val stderr = ArrayList<String>()
-        val result = awaitRootShell().newJob().add(command).to(stdout, stderr).exec()
-        if (!result.isSuccess) {
-            Log.w(TAG, "root command failed: ${stderr.joinToString("\n")}")
+    private suspend fun runRoot(command: String, stage: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val stdout = ArrayList<String>()
+            val stderr = ArrayList<String>()
+            // NOTE: never put `exit` in these commands: runRoot uses
+            // libsu's persistent root shell, so `exit` terminates the
+            // whole shell session and the job is reported as failed
+            // even when the command itself succeeded.
+            val result = awaitRootShell().newJob().add(command).to(stdout, stderr).exec()
+            if (!result.isSuccess) {
+                lastFailureStage = stage
+                Log.w(
+                    TAG,
+                    "root command failed at stage [$stage]: " +
+                        "stderr=${stderr.joinToString("\n")} " +
+                        "stdout=${stdout.joinToString("\n")}"
+                )
+            }
+            result.isSuccess
         }
-        result.isSuccess
-    }
 
     /**
      * Deploy APK copy + listener + config to /data/adb and (re)start or
      * stop the listener according to [config]. Returns true on success.
      * Safe to call after every manager update to refresh the APK copy.
      */
-    suspend fun apply(context: Context, config: Config): Boolean = withContext(Dispatchers.IO) {
+    suspend fun apply(context: Context, config: Config): Boolean = applyMutex.withLock {
+        lastFailureStage = null
+        withContext(Dispatchers.IO) {
         if (!isValidDeployPath(config.deployPath)) {
             Log.w(TAG, "invalid deploy path: ${config.deployPath}")
             return@withContext false
@@ -226,7 +250,8 @@ object AutoReinstall {
             val previousDir = prefs.getString("last_deploy_dir", null)
             if (previousDir != null && previousDir != deployDir) {
                 runRoot(
-                    "[ -f /data/local/tmp/.starsu/listener.pid ] && kill \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null; true"
+                    "[ -f /data/local/tmp/.starsu/listener.pid ] && kill \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null; true",
+                    "旧目录清理"
                 )
             }
             prefs.edit().putString("last_deploy_dir", deployDir).apply()
@@ -259,19 +284,24 @@ object AutoReinstall {
                     "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
                     "/data/local/tmp/.starsu/.last_trigger; true"
             )
-            if (!runRoot(commands.toString())) return@runCatching false
+            if (!runRoot(commands.toString(), "部署文件复制")) return@runCatching false
             if (config.enabled) {
                 prefs.edit().putBoolean("deployed", true).apply()
                 // Start detached, then verify the listener actually stayed
                 // alive (pid file written + process exists) so a failed
                 // start surfaces as apply()=false instead of silently
                 // leaving the switch on with no listener running.
+                // No `exit` here (see runRoot): use a status variable
+                // and let the final test set the job's exit code. Also
+                // verify the pid really is listener.sh, not a reused pid.
                 runRoot(
                     "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
-                        "for i in 1 2 3 4 5; do sleep 1; " +
-                        "[ -f /data/local/tmp/.starsu/listener.pid ] && " +
-                        "kill -0 \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null && exit 0; " +
-                        "done; exit 1"
+                        "ok=1; for i in 1 2 3 4 5; do sleep 1; " +
+                        "p=\$(cat /data/local/tmp/.starsu/listener.pid 2>/dev/null); " +
+                        "if [ -n \"\$p\" ] && kill -0 \"\$p\" 2>/dev/null && " +
+                        "tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
+                        "then ok=0; break; fi; done; [ \$ok -eq 0 ]",
+                    "监听启动校验"
                 )
             } else {
                 // Switch off: stop listener (done above) and remove the
@@ -279,10 +309,15 @@ object AutoReinstall {
                 prefs.edit().putBoolean("deployed", false).apply()
                 runRoot(
                     "rm -f $BOOT_SCRIPT; rm -rf $deployDir " +
-                        "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile; true"
+                        "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile; true",
+                    "停止清理"
                 )
             }
-        }.onFailure { Log.w(TAG, "apply failed", it) }.getOrDefault(false)
+        }.onFailure {
+            if (lastFailureStage == null) lastFailureStage = "部署准备"
+            Log.w(TAG, "apply failed", it)
+        }.getOrDefault(false)
+        }
     }
 
     /**

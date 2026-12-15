@@ -56,7 +56,14 @@ fun AutoReinstallSettingsSection() {
         AutoReinstall.save(context, newConfig)
         scope.launch {
             val ok = AutoReinstall.apply(context, newConfig)
-            Toast.makeText(context, if (ok) appliedText else failedText, Toast.LENGTH_SHORT).show()
+            val stage = AutoReinstall.lastFailureStage
+            Toast.makeText(
+                context,
+                if (ok) appliedText
+                else if (stage != null) "$failedText（$stage）"
+                else failedText,
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
