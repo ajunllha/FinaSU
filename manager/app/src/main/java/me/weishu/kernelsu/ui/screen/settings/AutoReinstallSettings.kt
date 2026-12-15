@@ -28,7 +28,7 @@ import androidx.compose.material3.Text
 
 private enum class AutoReinstallField {
     TARGET_PACKAGE, GALLERY_DIR, SCRIPT_DIR, SELECTED_SCRIPT,
-    FEED_TEXT, FEED_ARGS, APK_URL, APK_LOCAL_PATH, APK_SHA256, COOLDOWN, DEPLOY_PATH, CUSTOM_COMMAND
+    FEED_TEXT, FEED_ARGS, APK_URL, APK_LOCAL_PATH, APK_SHA256, COOLDOWN, DEPLOY_PATH, CUSTOM_COMMAND, CONTACT_NAME
 }
 
 /**
@@ -136,6 +136,15 @@ fun AutoReinstallSettingsSection() {
                     onClick = {
                         scope.launch { triggerStatus = AutoReinstall.triggerStatus() }
                     },
+                )
+            }
+            add {
+                SettingsItem(
+                    headlineContent = { Text("通讯录校验联系人") },
+                    supportingContent = {
+                        Text(config.contactName.ifBlank { "空 = 不校验" })
+                    },
+                    onClick = { edit(AutoReinstallField.CONTACT_NAME) },
                 )
             }
             add {
@@ -400,24 +409,25 @@ fun AutoReinstallSettingsSection() {
 
     val field = editing
     if (field != null) {
-        val (titleRes, initial) = when (field) {
-            AutoReinstallField.TARGET_PACKAGE -> R.string.auto_reinstall_target_package to config.targetPackage
-            AutoReinstallField.GALLERY_DIR -> R.string.auto_reinstall_gallery_dir to config.galleryDir
-            AutoReinstallField.SCRIPT_DIR -> R.string.auto_reinstall_script_dir to config.scriptDir
-            AutoReinstallField.SELECTED_SCRIPT -> R.string.auto_reinstall_selected_script to config.selectedScript
-            AutoReinstallField.FEED_TEXT -> R.string.auto_reinstall_feed_text to config.feedText
-            AutoReinstallField.FEED_ARGS -> R.string.auto_reinstall_feed_args_label to config.feedArgs
-            AutoReinstallField.APK_URL -> R.string.auto_reinstall_apk_url to config.apkUrl
-            AutoReinstallField.APK_LOCAL_PATH -> R.string.auto_reinstall_apk_local_path to config.apkLocalPath
-            AutoReinstallField.APK_SHA256 -> R.string.auto_reinstall_apk_sha256 to config.apkSha256
-            AutoReinstallField.COOLDOWN -> R.string.auto_reinstall_cooldown to config.cooldownSeconds.toString()
-            AutoReinstallField.DEPLOY_PATH -> R.string.auto_reinstall_deploy_path to config.deployPath
-            AutoReinstallField.CUSTOM_COMMAND -> R.string.auto_reinstall_custom_command to config.customCommand
+        val (title, initial) = when (field) {
+            AutoReinstallField.TARGET_PACKAGE -> stringResource(R.string.auto_reinstall_target_package) to config.targetPackage
+            AutoReinstallField.GALLERY_DIR -> stringResource(R.string.auto_reinstall_gallery_dir) to config.galleryDir
+            AutoReinstallField.SCRIPT_DIR -> stringResource(R.string.auto_reinstall_script_dir) to config.scriptDir
+            AutoReinstallField.SELECTED_SCRIPT -> stringResource(R.string.auto_reinstall_selected_script) to config.selectedScript
+            AutoReinstallField.FEED_TEXT -> stringResource(R.string.auto_reinstall_feed_text) to config.feedText
+            AutoReinstallField.FEED_ARGS -> stringResource(R.string.auto_reinstall_feed_args_label) to config.feedArgs
+            AutoReinstallField.APK_URL -> stringResource(R.string.auto_reinstall_apk_url) to config.apkUrl
+            AutoReinstallField.APK_LOCAL_PATH -> stringResource(R.string.auto_reinstall_apk_local_path) to config.apkLocalPath
+            AutoReinstallField.APK_SHA256 -> stringResource(R.string.auto_reinstall_apk_sha256) to config.apkSha256
+            AutoReinstallField.COOLDOWN -> stringResource(R.string.auto_reinstall_cooldown) to config.cooldownSeconds.toString()
+            AutoReinstallField.DEPLOY_PATH -> stringResource(R.string.auto_reinstall_deploy_path) to config.deployPath
+            AutoReinstallField.CUSTOM_COMMAND -> stringResource(R.string.auto_reinstall_custom_command) to config.customCommand
+            AutoReinstallField.CONTACT_NAME -> "通讯录校验联系人（空=不校验）" to config.contactName
         }
         TextInputDialog(
             visible = dialogVisible,
-            title = stringResource(titleRes),
-            label = stringResource(titleRes),
+            title = title,
+            label = title,
             initialValue = initial,
             onConfirm = { value ->
                 dialogVisible.value = false
@@ -435,6 +445,7 @@ fun AutoReinstallSettingsSection() {
                         AutoReinstallField.APK_SHA256 -> config.copy(apkSha256 = value)
                         AutoReinstallField.DEPLOY_PATH -> config.copy(deployPath = value)
                         AutoReinstallField.CUSTOM_COMMAND -> config.copy(customCommand = value)
+                        AutoReinstallField.CONTACT_NAME -> config.copy(contactName = value.trim())
                         AutoReinstallField.COOLDOWN ->
                             config.copy(cooldownSeconds = value.toIntOrNull()?.coerceAtLeast(0) ?: config.cooldownSeconds)
                     }

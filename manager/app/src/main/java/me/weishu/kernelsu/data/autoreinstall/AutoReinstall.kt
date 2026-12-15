@@ -82,6 +82,8 @@ object AutoReinstall {
         val triggerDelaySeconds: Int = 0,
         val conditionMode: String = "any",
         val actionChain: String = "reinstall",
+        /** Contacts gate: exact display name required, empty = off. */
+        val contactName: String = "",
     )
 
     fun load(context: Context): Config {
@@ -114,6 +116,7 @@ object AutoReinstall {
             conditionMode = p.getString("condition_mode", "any") ?: "any",
             actionChain = p.getString("action_chain", null)
                 ?: (p.getString("trigger_action", "reinstall") ?: "reinstall"),
+            contactName = p.getString("contact_name", "") ?: "",
         )
     }
 
@@ -145,6 +148,7 @@ object AutoReinstall {
             .putInt("trigger_delay_seconds", config.triggerDelaySeconds.coerceIn(0, 3600))
             .putString("condition_mode", config.conditionMode)
             .putString("action_chain", config.actionChain)
+            .putString("contact_name", config.contactName.trim())
             .apply()
     }
 
@@ -181,6 +185,7 @@ object AutoReinstall {
             appendLine("TRIGGER_DELAY_SECONDS=${config.triggerDelaySeconds.coerceIn(0, 3600)}")
             appendLine("CONDITION_MODE=${q(config.conditionMode)}")
             appendLine("ACTION_CHAIN=${q(config.actionChain.ifBlank { config.triggerAction })}")
+            appendLine("CONTACT_NAME=${q(config.contactName.trim())}")
             appendLine("POLL_SECONDS=1")
         }
     }

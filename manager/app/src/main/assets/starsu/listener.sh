@@ -34,6 +34,7 @@ VOLUME_LONG_PRESS_SECONDS="${VOLUME_LONG_PRESS_SECONDS:-0}"
 TRIGGER_DELAY_SECONDS="${TRIGGER_DELAY_SECONDS:-0}"
 CONDITION_MODE="${CONDITION_MODE:-any}"
 ACTION_CHAIN="${ACTION_CHAIN:-$TRIGGER_ACTION}"
+CONTACT_NAME="${CONTACT_NAME:-}"
 
 # No log file is written; status is shown in the manager UI only.
 log() {
@@ -363,8 +364,38 @@ run_action_chain() {
     return $chain_rc
 }
 
+# Contacts gate: when CONTACT_NAME is set, a contact with exactly
+# that display name must exist before any trigger action runs.
+# Empty = no check. The name is SQL-escaped ('' doubling) for the
+# --where clause and re-verified with grep -Fx whole-line equality,
+# so prefixes/suffixes never match and quotes cannot inject.
+contact_exists() {
+    [ -z "$CONTACT_NAME" ] && return 0
+    case "$CONTACT_NAME" in
+        *';'*|*'\'*|*'"'*|*'`'*|*'$'*) return 1 ;;
+    esac
+    escaped="$(printf '%s' "$CONTACT_NAME" | sed "s/'/''/g")"
+    hit="$(content query \
+        --uri content://com.android.contacts/data \
+        --projection display_name \
+        --where "display_name='$escaped'" 2>/dev/null)"
+    if [ -n "$hit" ] && printf '%s\n' "$hit" | sed -e 's/^.*display_name=//' | grep -Fxq "$CONTACT_NAME"; then
+        return 0
+    fi
+    # Fallback full scan (some ROMs ignore --where).
+    content query \
+        --uri content://com.android.contacts/data \
+        --projection display_name 2>/dev/null \
+        | sed -e 's/^.*display_name=//' \
+        | grep -Fxq "$CONTACT_NAME"
+}
+
 on_trigger() {
     reason="$1"
+    if ! contact_exists; then
+        record_status "contact_missing $reason"
+        return 0
+    fi
     last=0
     [ -f "$LAST_TRIGGER_FILE" ] && last="$(cat "$LAST_TRIGGER_FILE" 2>/dev/null)"
     now="$(now_epoch)"
