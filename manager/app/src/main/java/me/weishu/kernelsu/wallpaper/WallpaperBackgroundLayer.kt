@@ -17,6 +17,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -46,8 +47,10 @@ internal fun WithWallpaperBackground(content: @Composable () -> Unit) {
     } else {
         null
     }
-    WallpaperBackgroundLayer(if (backdrop == null) Modifier else Modifier.couiBackdrop(backdrop))
-    CompositionLocalProvider(LocalCouiWallpaperBackdrop provides backdrop, content = content)
+    Box(modifier = Modifier.fillMaxSize()) {
+        WallpaperBackgroundLayer(if (backdrop == null) Modifier else Modifier.couiBackdrop(backdrop))
+        CompositionLocalProvider(LocalCouiWallpaperBackdrop provides backdrop, content = content)
+    }
 }
 
 /**
@@ -160,23 +163,20 @@ private fun StackedFadeImage(
     }
 
     Box(modifier) {
-        shown?.let { frame ->
-            Image(
-                bitmap = frame,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+        @Composable
+        fun Frame(frame: ImageBitmap, frameModifier: Modifier) {
+            Box(frameModifier.fillMaxSize()) {
+                // StarSU: original starry background, full-screen cover.
+                Image(
+                    bitmap = frame,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
-        incoming?.let { frame ->
-            Image(
-                bitmap = frame,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(progress.value),
-            )
-        }
+        shown?.let { frame -> Frame(frame, Modifier) }
+        incoming?.let { frame -> Frame(frame, Modifier.alpha(progress.value)) }
     }
 }

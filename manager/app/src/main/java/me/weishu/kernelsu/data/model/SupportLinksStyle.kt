@@ -9,7 +9,7 @@ package me.weishu.kernelsu.data.model
  * iterates, so a new shape is added by extending this object alone.
  */
 object SupportLinksStyle {
-    /** The FinaSU introduction card, the default. */
+    /** The StarSU introduction card, the default. */
     const val FINASU = "finasu"
 
     /** The upstream KernelSU pair: a donation row and a KernelSU documentation row. */

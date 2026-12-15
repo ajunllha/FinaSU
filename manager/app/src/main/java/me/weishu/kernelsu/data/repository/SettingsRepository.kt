@@ -48,8 +48,6 @@ interface SettingsRepository {
     var supportLinksCustomSubtitle: String
     var supportLinksCustomUrl: String
 
-    /** Theme store transfer mode; see `ThemeStoreMode`. Empty means no choice has been made yet. */
-    var themeStoreMode: String
     var layoutVariant: String
     var uiSkin: String
     var moduleSortGroups: Set<ModuleSortGroup>

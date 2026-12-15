@@ -10,6 +10,8 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -97,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
@@ -155,7 +158,7 @@ import me.weishu.kernelsu.ui.screen.home.LocalSupportLinksStyle
 import me.weishu.kernelsu.ui.screen.home.SupportLinksCustomContent
 import me.weishu.kernelsu.ui.screen.install.InstallScreen
 import me.weishu.kernelsu.ui.screen.module.ModulePager
-import me.weishu.kernelsu.ui.screen.plugin.PluginPager
+import me.weishu.kernelsu.ui.screen.terminal.TerminalPager
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoDetailScreen
 import me.weishu.kernelsu.ui.screen.modulerepo.ModuleRepoScreen
 import me.weishu.kernelsu.ui.screen.plugin.PluginStoreScreen
@@ -168,7 +171,6 @@ import me.weishu.kernelsu.ui.screen.superuser.SuperUserPager
 import me.weishu.kernelsu.ui.screen.template.AppProfileTemplateScreen
 import me.weishu.kernelsu.ui.screen.templateeditor.TemplateEditorScreen
 import me.weishu.kernelsu.ui.screen.themestore.MyThemesScreen
-import me.weishu.kernelsu.ui.screen.themestore.ThemeStoreScreen
 import me.weishu.kernelsu.ui.screen.wallpaper.WallpaperGalleryScreen
 import me.weishu.kernelsu.ui.screen.wallpaper.WallpaperScreen
 import me.weishu.kernelsu.ui.theme.KernelSUTheme
@@ -228,6 +230,28 @@ open class MainActivity : FragmentActivity() {
             !contentReady || SystemClock.uptimeMillis() - splashStartedAt < splashAnimationDurationMs
         }
 
+        // StarSU signature binding: refuse to run when repackaged/resigned.
+        if (!me.weishu.kernelsu.data.security.SignatureGate.isTrusted(this)) {
+            setContent {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    androidx.compose.material3.Text(
+                        text = "StarSU signature mismatch. This build was not signed by the owner and will not run.",
+                    )
+                    androidx.compose.material3.Button(
+                        onClick = { finish() },
+                        modifier = androidx.compose.ui.Modifier.padding(top = 16.dp),
+                    ) { androidx.compose.material3.Text("Exit") }
+                }
+            }
+            contentReady = true
+            return
+        }
+
         val isManager = Natives.isManager
         if (isManager && Natives.kernelUAPIVersion == Natives.managerUAPIVersion) install()
 
@@ -244,6 +268,9 @@ open class MainActivity : FragmentActivity() {
         }
 
         WallpaperConfig.load(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            me.weishu.kernelsu.wallpaper.StarSuBackgrounds.seedIfNeeded(this@MainActivity)
+        }
         FontConfig.load(this)
         ProfileConfig.load(this)
         // Activity recreation must not overwrite a slider edit still waiting for its debounce.
@@ -459,7 +486,6 @@ open class MainActivity : FragmentActivity() {
                                     me.weishu.kernelsu.ui.screen.settings.BackupListScreen()
                                 }
                                 entry<Route.Language> { LanguagePickerScreen() }
-                                entry<Route.ThemeStore> { ThemeStoreScreen() }
                                 entry<Route.MyThemes> { MyThemesScreen() }
                                 entry<Route.WallpaperGallery> { WallpaperGalleryScreen() }
                                 entry<Route.ApiMarketplace> {
@@ -812,7 +838,7 @@ fun MainScreen(
                     val isCurrentPage = page == mainPagerState.pagerState.settledPage
                     when (destinations.getOrNull(page)) {
                         BottomBarDestination.Home -> if (renderPagerPages || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage, superuserCount, moduleEnabledCount, pluginEnabledCount, homeMetamodule)
-                        BottomBarDestination.Plugin -> if (renderPagerPages || isCurrentPage) PluginPager(bottomInnerPadding, isCurrentPage)
+                        BottomBarDestination.Terminal -> if (renderPagerPages || isCurrentPage) TerminalPager(bottomInnerPadding, isCurrentPage)
                         BottomBarDestination.SuperUser -> if (renderPagerPages || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
                         BottomBarDestination.Module -> if (renderPagerPages || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
                         BottomBarDestination.Setting -> if (renderPagerPages || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)

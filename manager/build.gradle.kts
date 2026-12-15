@@ -31,5 +31,6 @@ fun getVersionCode(): Int {
 }
 
 fun getVersionName(): String {
-    return getGitDescribe()
+    // StarSU: strip any PR suffix from the displayed version name.
+    return getGitDescribe().replace(Regex("-PR.*$"), "")
 }

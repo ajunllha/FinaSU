@@ -38,7 +38,7 @@ import me.weishu.kernelsu.ui.theme.FolkType
 
 /**
  * The bottom card of the home screen. [LocalSupportLinksStyle] selects one of several shapes: an
- * introduction to FinaSU, the upstream KernelSU pair, a user-authored card, or nothing at all. Each
+ * introduction to StarSU, the upstream KernelSU pair, a user-authored card, or nothing at all. Each
  * shape is its own composable so adding a new one touches this dispatcher and [SupportLinksStyle]
  * only.
  */
@@ -191,7 +191,7 @@ private fun LegacySupportLinks(
     }
 }
 
-/** A single row that opens the FinaSU website. */
+/** A single row that opens the StarSU website. */
 @Composable
 private fun LearnFinaSuCard(
     onOpenUrl: (String) -> Unit,

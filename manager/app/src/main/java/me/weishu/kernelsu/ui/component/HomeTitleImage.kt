@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -32,7 +34,7 @@ fun HomeTitleImage() {
     val preview = LocalThemePreview.current?.visualMedia
     val file = homeTitleImageFile()
     if (file == null) {
-        Text(homeTitleText())
+        Text(homeTitleText(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
         return
     }
     val opacity = if (isInDarkTheme()) {

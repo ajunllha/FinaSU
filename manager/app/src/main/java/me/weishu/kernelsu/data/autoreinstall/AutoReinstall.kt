@@ -1,0 +1,309 @@
+package me.weishu.kernelsu.data.autoreinstall
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.weishu.kernelsu.ui.util.awaitRootShell
+import java.io.File
+
+/**
+ * Listener-triggered self-reinstall ("auto reinstall") for the manager.
+ *
+ * Everything the feature needs at trigger time is deployed to
+ * [DEPLOY_DIR] under /data/adb, which survives the manager being
+ * uninstalled: a copy of the manager APK (plus splits), the listener
+ * helper script and its configuration. The helper runs as root,
+ * independent of the manager process, watches the configured triggers
+ * (volume keys, foreground package, new gallery image) and, on a
+ * trigger, optionally runs a user script with feeding parameters,
+ * backs up manager data, uninstalls the manager, installs the APK
+ * from /data/adb again and relaunches it.
+ *
+ * A boot script in /data/adb/service.d restarts the listener after
+ * reboot while the feature is enabled.
+ */
+object AutoReinstall {
+
+    private const val TAG = "AutoReinstall"
+    const val DEFAULT_DEPLOY_PATH = "/data/adb"
+
+    /** Directory that holds the APK copy, listener, config and backup. */
+    fun deployDir(config: Config): String {
+        val base = config.deployPath.trim().trimEnd('/')
+        return if (base.endsWith("/starsu")) base else "$base/starsu"
+    }
+
+    /** Only root-accessible absolute paths under /data are accepted. */
+    fun isValidDeployPath(path: String): Boolean {
+        val p = path.trim()
+        return p.startsWith("/data/") && !p.contains("..") &&
+            p.none { it.isWhitespace() || it == '\'' || it == '"' || it == ';' || it == '&' || it == '|' || it == '$' || it == '`' }
+    }
+    private const val BOOT_SCRIPT = "/data/adb/service.d/starsu-listener.sh"
+    private const val PREFS = "auto_reinstall"
+
+    data class Config(
+        val enabled: Boolean = false,
+        val triggerVolume: Boolean = false,
+        val volumeKey: String = "both",
+        val triggerForeground: Boolean = false,
+        val targetPackage: String = "",
+        val triggerGallery: Boolean = false,
+        val galleryDir: String = "/sdcard/DCIM/Camera",
+        val scriptDir: String = "/sdcard/scripts",
+        val selectedScript: String = "",
+        val feedMode: String = "none",
+        val feedText: String = "",
+        val feedArgs: String = "",
+        val feedDelaySeconds: Int = 0,
+        val apkUrl: String = "",
+        val apkLocalPath: String = "",
+        val apkSha256: String = "",
+        val cooldownSeconds: Int = 60,
+        val deployPath: String = DEFAULT_DEPLOY_PATH,
+        val triggerAction: String = "reinstall",
+        val customCommand: String = "",
+        // High-customization trigger tuning (all selectable in settings).
+        val volumePressCount: Int = 1,
+        val volumePressWindowMs: Int = 1500,
+        val volumeLongPressSeconds: Int = 0,
+        val triggerDelaySeconds: Int = 0,
+        val conditionMode: String = "any",
+        val actionChain: String = "reinstall",
+    )
+
+    fun load(context: Context): Config {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return Config(
+            enabled = p.getBoolean("enabled", false),
+            triggerVolume = p.getBoolean("trigger_volume", false),
+            volumeKey = p.getString("volume_key", "both") ?: "both",
+            triggerForeground = p.getBoolean("trigger_foreground", false),
+            targetPackage = p.getString("target_package", "") ?: "",
+            triggerGallery = p.getBoolean("trigger_gallery", false),
+            galleryDir = p.getString("gallery_dir", "/sdcard/DCIM/Camera") ?: "/sdcard/DCIM/Camera",
+            scriptDir = p.getString("script_dir", "/sdcard/scripts") ?: "/sdcard/scripts",
+            selectedScript = p.getString("selected_script", "") ?: "",
+            feedMode = p.getString("feed_mode", "none") ?: "none",
+            feedText = p.getString("feed_text", "") ?: "",
+            feedArgs = p.getString("feed_args", "") ?: "",
+            feedDelaySeconds = p.getInt("feed_delay", 0),
+            apkUrl = p.getString("apk_url", "") ?: "",
+            apkLocalPath = p.getString("apk_local_path", "") ?: "",
+            apkSha256 = p.getString("apk_sha256", "") ?: "",
+            cooldownSeconds = p.getInt("cooldown", 60),
+            deployPath = p.getString("deploy_path", DEFAULT_DEPLOY_PATH) ?: DEFAULT_DEPLOY_PATH,
+            triggerAction = p.getString("trigger_action", "reinstall") ?: "reinstall",
+            customCommand = p.getString("custom_command", "") ?: "",
+            volumePressCount = p.getInt("volume_press_count", 1),
+            volumePressWindowMs = p.getInt("volume_press_window_ms", 1500),
+            volumeLongPressSeconds = p.getInt("volume_long_press_seconds", 0),
+            triggerDelaySeconds = p.getInt("trigger_delay_seconds", 0),
+            conditionMode = p.getString("condition_mode", "any") ?: "any",
+            actionChain = p.getString("action_chain", null)
+                ?: (p.getString("trigger_action", "reinstall") ?: "reinstall"),
+        )
+    }
+
+    fun save(context: Context, config: Config) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", config.enabled)
+            .putBoolean("trigger_volume", config.triggerVolume)
+            .putString("volume_key", config.volumeKey)
+            .putBoolean("trigger_foreground", config.triggerForeground)
+            .putString("target_package", config.targetPackage)
+            .putBoolean("trigger_gallery", config.triggerGallery)
+            .putString("gallery_dir", config.galleryDir)
+            .putString("script_dir", config.scriptDir)
+            .putString("selected_script", config.selectedScript)
+            .putString("feed_mode", config.feedMode)
+            .putString("feed_text", config.feedText)
+            .putString("feed_args", config.feedArgs)
+            .putInt("feed_delay", config.feedDelaySeconds)
+            .putString("apk_url", config.apkUrl)
+            .putString("apk_local_path", config.apkLocalPath)
+            .putString("apk_sha256", config.apkSha256)
+            .putInt("cooldown", config.cooldownSeconds)
+            .putString("deploy_path", config.deployPath)
+            .putString("trigger_action", config.triggerAction)
+            .putString("custom_command", config.customCommand)
+            .putInt("volume_press_count", config.volumePressCount.coerceIn(1, 10))
+            .putInt("volume_press_window_ms", config.volumePressWindowMs.coerceIn(300, 10000))
+            .putInt("volume_long_press_seconds", config.volumeLongPressSeconds.coerceIn(0, 30))
+            .putInt("trigger_delay_seconds", config.triggerDelaySeconds.coerceIn(0, 3600))
+            .putString("condition_mode", config.conditionMode)
+            .putString("action_chain", config.actionChain)
+            .apply()
+    }
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\"'\"'") + "'"
+
+    private fun configScript(context: Context, config: Config): String {
+        fun q(v: String) = shellQuote(v)
+        fun b(v: Boolean) = if (v) "1" else "0"
+        return buildString {
+            appendLine("TRIGGER_ACTION=${q(config.triggerAction)}")
+            appendLine("CUSTOM_COMMAND=${q(config.customCommand)}")
+            appendLine("MANAGER_PACKAGE=${q(context.packageName)}")
+            appendLine("ENABLED=${b(config.enabled)}")
+            appendLine("TRIGGER_VOLUME=${b(config.triggerVolume)}")
+            appendLine("VOLUME_KEY=${q(config.volumeKey)}")
+            appendLine("TRIGGER_FOREGROUND=${b(config.triggerForeground)}")
+            appendLine("TARGET_PACKAGE=${q(config.targetPackage.trim())}")
+            appendLine("TRIGGER_GALLERY=${b(config.triggerGallery)}")
+            appendLine("GALLERY_DIR=${q(config.galleryDir.trim())}")
+            appendLine("SCRIPT_DIR=${q(config.scriptDir.trim())}")
+            appendLine("SELECTED_SCRIPT=${q(config.selectedScript.trim())}")
+            appendLine("FEED_MODE=${q(config.feedMode)}")
+            appendLine("FEED_TEXT=${q(config.feedText)}")
+            appendLine("FEED_ARGS=${q(config.feedArgs)}")
+            appendLine("FEED_DELAY=${config.feedDelaySeconds.coerceAtLeast(0)}")
+            appendLine("APK_URL=${q(config.apkUrl.trim())}")
+            appendLine("APK_LOCAL_PATH=${q(config.apkLocalPath.trim())}")
+            appendLine("APK_SHA256=${q(config.apkSha256.trim().lowercase())}")
+            appendLine("COOLDOWN_SECONDS=${config.cooldownSeconds.coerceAtLeast(0)}")
+            appendLine("VOLUME_PRESS_COUNT=${config.volumePressCount.coerceIn(1, 10)}")
+            appendLine("VOLUME_PRESS_WINDOW_MS=${config.volumePressWindowMs.coerceIn(300, 10000)}")
+            appendLine("VOLUME_LONG_PRESS_SECONDS=${config.volumeLongPressSeconds.coerceIn(0, 30)}")
+            appendLine("TRIGGER_DELAY_SECONDS=${config.triggerDelaySeconds.coerceIn(0, 3600)}")
+            appendLine("CONDITION_MODE=${q(config.conditionMode)}")
+            appendLine("ACTION_CHAIN=${q(config.actionChain.ifBlank { config.triggerAction })}")
+            appendLine("POLL_SECONDS=1")
+        }
+    }
+
+    private fun bootScript(deployDir: String) = """
+        #!/system/bin/sh
+        # StarSU auto-reinstall listener: restart after boot while enabled.
+        BASE_DIR="$deployDir"
+        [ -f "${'$'}BASE_DIR/listener.sh" ] || exit 0
+        grep -q '^ENABLED=1' "${'$'}BASE_DIR/listener.sh" || exit 0
+        # Wait for /sdcard to be ready for gallery/script triggers.
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            [ -d /sdcard/DCIM ] && break
+            sleep 3
+        done
+        setsid sh "${'$'}BASE_DIR/listener.sh" </dev/null >/dev/null 2>&1 &
+    """.trimIndent() + "\n"
+
+    private suspend fun runRoot(command: String): Boolean = withContext(Dispatchers.IO) {
+        val stdout = ArrayList<String>()
+        val stderr = ArrayList<String>()
+        val result = awaitRootShell().newJob().add(command).to(stdout, stderr).exec()
+        if (!result.isSuccess) {
+            Log.w(TAG, "root command failed: ${stderr.joinToString("\n")}")
+        }
+        result.isSuccess
+    }
+
+    /**
+     * Deploy APK copy + listener + config to /data/adb and (re)start or
+     * stop the listener according to [config]. Returns true on success.
+     * Safe to call after every manager update to refresh the APK copy.
+     */
+    suspend fun apply(context: Context, config: Config): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidDeployPath(config.deployPath)) {
+            Log.w(TAG, "invalid deploy path: ${config.deployPath}")
+            return@withContext false
+        }
+        val deployDir = deployDir(config)
+        runCatching {
+            val staging = File(context.cacheDir, "starsu-deploy").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            val template = context.assets.open("starsu/listener.sh")
+                .bufferedReader().use { it.readText() }
+            File(staging, "listener.sh").writeText(
+                template.replace("# __STARSU_CONFIG__", configScript(context, config))
+            )
+            File(staging, "boot.sh").writeText(bootScript(deployDir))
+
+            val appInfo = context.applicationInfo
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val previousDir = prefs.getString("last_deploy_dir", null)
+            if (previousDir != null && previousDir != deployDir) {
+                runRoot(
+                    "[ -f /data/local/tmp/.starsu/listener.pid ] && kill \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null; true"
+                )
+            }
+            prefs.edit().putString("last_deploy_dir", deployDir).apply()
+            val commands = StringBuilder()
+            commands.append("mkdir -p $deployDir /data/adb/service.d && ")
+            commands.append("cp ${shellQuote(staging.absolutePath)}/listener.sh $deployDir/listener.sh && ")
+            commands.append("cp ${shellQuote(staging.absolutePath)}/boot.sh $BOOT_SCRIPT && ")
+            // Keep the deployed APK in sync with the installed manager.
+            commands.append("cp ${shellQuote(appInfo.sourceDir)} $deployDir/manager.apk && ")
+            commands.append("rm -f $deployDir/split_*.apk && ")
+            appInfo.splitSourceDirs?.forEachIndexed { index, split ->
+                commands.append("cp ${shellQuote(split)} $deployDir/split_$index.apk && ")
+            }
+            commands.append("chmod 700 $deployDir/listener.sh $BOOT_SCRIPT && ")
+            commands.append("chmod 600 $deployDir/manager.apk && ")
+            // Stop any previous listener (and its volume watcher).
+            commands.append(
+                // Kill previous listener + watcher by pid file only
+                    // (never pkill -f: it matches this shell's own
+                    // command line and kills the deploy before the new
+                    // listener is started). pkill -P reaps their
+                    // getevent children by parent pid.
+                    "for f in listener.pid .volume_watcher.pid; do " +
+                    "[ -f /data/local/tmp/.starsu/\$f ] && { p=\$(cat /data/local/tmp/.starsu/\$f); " +
+                    "pkill -P \$p 2>/dev/null; kill \$p 2>/dev/null; }; done; " +
+                    // Clear residual locks/state from a killed listener so
+                    // the next trigger is not skipped as "in progress".
+                    "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
+                    "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
+                    "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
+                    "/data/local/tmp/.starsu/.last_trigger; true"
+            )
+            if (!runRoot(commands.toString())) return@runCatching false
+            if (config.enabled) {
+                prefs.edit().putBoolean("deployed", true).apply()
+                // Start detached, then verify the listener actually stayed
+                // alive (pid file written + process exists) so a failed
+                // start surfaces as apply()=false instead of silently
+                // leaving the switch on with no listener running.
+                runRoot(
+                    "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
+                        "for i in 1 2 3 4 5; do sleep 1; " +
+                        "[ -f /data/local/tmp/.starsu/listener.pid ] && " +
+                        "kill -0 \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null && exit 0; " +
+                        "done; exit 1"
+                )
+            } else {
+                // Switch off: stop listener (done above) and remove the
+                // deployment + boot script + residual state entirely.
+                prefs.edit().putBoolean("deployed", false).apply()
+                runRoot(
+                    "rm -f $BOOT_SCRIPT; rm -rf $deployDir " +
+                        "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile; true"
+                )
+            }
+        }.onFailure { Log.w(TAG, "apply failed", it) }.getOrDefault(false)
+    }
+
+    /**
+     * Called on every app start. After an uninstall+reinstall cycle the
+     * listener process is dead and lock/pid state may be stale while the
+     * saved switch is still on, so redeploy script+APK and restart the
+     * listener (apply kills the old process and clears residual locks).
+     * If the switch is off but a deployment exists, stop and clean it.
+     */
+    suspend fun ensureRunning(context: Context) {
+        val config = load(context)
+        val deployed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("deployed", false)
+        if (config.enabled || deployed) {
+            apply(context, config)
+        }
+    }
+
+    /** Refresh the deployed APK copy after a manager update, if enabled. */
+    suspend fun refreshAfterUpdate(context: Context) {
+        val config = load(context)
+        if (config.enabled) apply(context, config)
+    }
+}

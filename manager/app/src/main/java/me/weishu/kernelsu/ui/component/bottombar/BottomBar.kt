@@ -6,11 +6,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.runtime.Composable
@@ -140,9 +142,9 @@ enum class BottomBarDestination(
     val themeKey: String,
 ) {
     Home(R.string.home, Icons.Filled.Home, Icons.Outlined.Home, "Home"),
-    Plugin(R.string.plugin, Icons.Filled.Widgets, Icons.Outlined.Widgets, "KModule"),
     SuperUser(R.string.superuser, Icons.Filled.Shield, Icons.Outlined.Shield, "SuperUser"),
     Module(R.string.module, Icons.Filled.Extension, Icons.Outlined.Extension, "AModule"),
+    Terminal(R.string.terminal_title, Icons.Filled.Terminal, Icons.Outlined.Terminal, "Terminal"),
     Setting(R.string.settings, Icons.Filled.Settings, Icons.Outlined.Settings, "Settings")
 }
 
@@ -154,9 +156,6 @@ internal data class NavBadge(val count: Int, val tone: BadgeTone)
 internal fun badgeFor(destination: BottomBarDestination, state: NavigationBadgeState): NavBadge? = when (destination) {
     BottomBarDestination.SuperUser ->
         state.superuserCount.takeIf { it > 0 }?.let { NavBadge(it, BadgeTone.Accent) }
-
-    BottomBarDestination.Plugin ->
-        state.pluginEnabledCount.takeIf { it > 0 }?.let { NavBadge(it, BadgeTone.Accent) }
 
     BottomBarDestination.Module -> when {
         state.moduleUpdatableCount > 0 -> NavBadge(state.moduleUpdatableCount, BadgeTone.Alert)

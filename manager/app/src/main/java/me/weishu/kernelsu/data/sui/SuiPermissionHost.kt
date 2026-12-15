@@ -32,14 +32,14 @@ enum class SuiPermissionDecision(val allowed: Boolean, val shell: Boolean, val o
 }
 
 /**
- * Hosts Sui's permission prompts. Sui used to render these inside SystemUI; FinaSU is the
+ * Hosts Sui's permission prompts. Sui used to render these inside SystemUI; StarSU is the
  * registered manager now, so the requests arrive here and the answer goes back through the
  * same management channel.
  */
 object SuiPermissionHost {
     private const val TAG = "SuiManagement"
     private const val API_VERSION = 13
-    private const val PACKAGE_NAME = "me.yuki.fina"
+    private const val PACKAGE_NAME = "com.nblo.starsu"
 
     private const val KEY_PACKAGE_NAME = "shizuku:attach-package-name"
     private const val KEY_API_VERSION = "shizuku:attach-api-version"

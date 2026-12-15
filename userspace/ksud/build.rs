@@ -310,9 +310,9 @@ fn main() {
             (0, "0.0.0".to_string())
         }
     };
-    if env::var("KSU_PACKAGE_NAME").is_err() {
-        println!("cargo:rustc-env=KSU_PACKAGE_NAME=me.yuki.fina");
-    }
+    // StarSU package is fixed; ignore legacy KSU_PACKAGE_NAME overrides
+    // (old CI exported the previous package name on PR builds).
+    println!("cargo:rustc-env=KSU_PACKAGE_NAME=com.nblo.starsu");
     println!("cargo:rustc-env=VERSION_CODE={code}");
     println!("cargo:rustc-env=VERSION_NAME={name}");
 

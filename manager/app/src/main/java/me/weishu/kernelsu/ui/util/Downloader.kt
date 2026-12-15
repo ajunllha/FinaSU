@@ -57,9 +57,9 @@ internal suspend fun isDownloadAvailable(uri: Uri): Boolean = withContext(Dispat
 /**
  * The release feed the manager checks for updates.
  *
- * It must point at FinaSU's own repository: pointing it upstream (tiann/KernelSU) compared a FinaSU
- * build against KernelSU's releases, so once upstream's version code overtook FinaSU's the manager
- * would have offered the KernelSU APK as a FinaSU update.
+ * It must point at StarSU's own repository: pointing it upstream (tiann/KernelSU) compared a StarSU
+ * build against KernelSU's releases, so once upstream's version code overtook StarSU's the manager
+ * would have offered the KernelSU APK as a StarSU update.
  */
 private const val MANAGER_RELEASES_API = "https://api.github.com/repos/LyraVoid/FinaSU/releases/latest"
 

@@ -331,7 +331,8 @@ build_ksuinit() {
 
         src="target/$triple/$KSUD_BUILD_TYPE/ksuinit"
         [[ -f "$src" ]] || die "ksuinit not found at $src"
-        file "$src" | grep -q "statically linked" || die "ksuinit is not statically linked: $(file -b "$src")"
+        file_output="$(file "$src")"
+        grep -q "statically linked" <<<"$file_output" || die "ksuinit is not statically linked: $(file -b "$src")"
         bindir="$(abi_to_bindir "$abi")"
         mkdir -p "userspace/ksud/bin/$bindir"
         cp "$src" "userspace/ksud/bin/$bindir/ksuinit"

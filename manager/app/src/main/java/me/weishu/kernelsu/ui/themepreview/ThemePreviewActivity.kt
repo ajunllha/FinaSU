@@ -193,8 +193,8 @@ private fun ThemePreviewContent(snapshot: ThemePreviewSnapshot, skin: String, on
                                 when (destinations[page]) {
                                     BottomBarDestination.Home ->
                                         HomePager(navigator, bottomPadding, current)
-                                    BottomBarDestination.Plugin ->
-                                        PluginPager(bottomPadding, current)
+                                    BottomBarDestination.Terminal ->
+                                        me.weishu.kernelsu.ui.screen.terminal.TerminalPager(bottomPadding, current)
                                     BottomBarDestination.SuperUser ->
                                         SuperUserPager(navigator, bottomPadding, current)
                                     BottomBarDestination.Module ->

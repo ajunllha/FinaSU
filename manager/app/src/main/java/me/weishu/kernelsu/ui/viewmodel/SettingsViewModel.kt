@@ -117,7 +117,6 @@ class SettingsViewModel(
             val supportLinksCustomTitle = repo.supportLinksCustomTitle
             val supportLinksCustomSubtitle = repo.supportLinksCustomSubtitle
             val supportLinksCustomUrl = repo.supportLinksCustomUrl
-            val themeStoreMode = repo.themeStoreMode
             val layoutVariant = repo.layoutVariant
             val isLkmMode = repo.isLkmMode()
 
@@ -209,7 +208,6 @@ class SettingsViewModel(
                     supportLinksCustomTitle = supportLinksCustomTitle,
                     supportLinksCustomSubtitle = supportLinksCustomSubtitle,
                     supportLinksCustomUrl = supportLinksCustomUrl,
-                    themeStoreMode = themeStoreMode,
                     layoutVariant = layoutVariant,
                     hideHomeFingerprint = repo.hideHomeFingerprint,
                     hideHomeZygisk = repo.hideHomeZygisk,
@@ -444,10 +442,6 @@ class SettingsViewModel(
         _uiState.update { it.copy(supportLinksCustomUrl = url) }
     }
 
-    fun setThemeStoreMode(mode: String) {
-        repo.themeStoreMode = mode
-        _uiState.update { it.copy(themeStoreMode = mode) }
-    }
 
     fun setLayoutVariant(variant: String) {
         val normalized = LayoutVariant.fromValue(variant)

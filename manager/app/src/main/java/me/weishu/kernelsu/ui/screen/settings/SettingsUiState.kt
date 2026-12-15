@@ -14,7 +14,6 @@ import me.weishu.kernelsu.data.model.UiSkin
 import me.weishu.kernelsu.data.model.NomountStatus
 import me.weishu.kernelsu.data.model.SupportLinksStyle
 import me.weishu.kernelsu.data.model.SuiStatus
-import me.weishu.kernelsu.data.themestore.ThemeStoreMode
 
 @Immutable
 data class SettingsUiState(
@@ -40,7 +39,6 @@ data class SettingsUiState(
     val supportLinksCustomTitle: String = "",
     val supportLinksCustomSubtitle: String = "",
     val supportLinksCustomUrl: String = "",
-    val themeStoreMode: String = ThemeStoreMode.UNSET,
     val layoutVariant: String = LayoutVariant.M3E,
     val uiSkin: String = UiSkin.COUI,
     val hideHomeFingerprint: Boolean = false,
@@ -143,7 +141,6 @@ data class SettingsScreenActions(
     val onOpenLanguage: () -> Unit,
     val onOpenWallpaper: () -> Unit,
     val onOpenGallery: () -> Unit,
-    val onOpenThemeStore: () -> Unit,
     val onOpenProfileTemplate: () -> Unit,
     val onSetSuCompatMode: (Int) -> Unit,
     val onSetKernelUmountEnabled: (Boolean) -> Unit,
@@ -175,7 +172,6 @@ data class SettingsScreenActions(
     val onSetSupportLinksCustomTitle: (String) -> Unit,
     val onSetSupportLinksCustomSubtitle: (String) -> Unit,
     val onSetSupportLinksCustomUrl: (String) -> Unit,
-    val onSetThemeStoreMode: (String) -> Unit,
     val onSetLayoutVariant: (String) -> Unit,
     val onSetUiSkin: (String) -> Unit,
     val onSetHideHomeFingerprint: (Boolean) -> Unit,

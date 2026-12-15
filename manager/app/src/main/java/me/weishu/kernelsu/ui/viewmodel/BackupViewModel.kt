@@ -216,7 +216,7 @@ class BackupViewModel(
                         val result = engine.backup(kind)
                         result.failures.forEach { failure ->
                             Log.w(
-                                "FinaSUBackup",
+                                "StarSUBackup",
                                 "backup $kind ${failure.operation} failed at ${failure.path} (${failure.storage})",
                                 failure.cause,
                             )
@@ -231,7 +231,7 @@ class BackupViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("FinaSUBackup", "backup run failed", e)
+                Log.w("StarSUBackup", "backup run failed", e)
                 mutable.update { it.copy(busy = false, error = e.message ?: e.javaClass.simpleName) }
             }
         }

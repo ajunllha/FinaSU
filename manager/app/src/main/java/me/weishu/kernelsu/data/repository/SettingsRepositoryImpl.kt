@@ -29,7 +29,6 @@ import me.weishu.kernelsu.data.sui.SuiBridge
 import me.weishu.kernelsu.data.model.ModuleSortPriorityStore
 import me.weishu.kernelsu.data.model.SupportLinksStyle
 import me.weishu.kernelsu.data.modulestore.StoreSourceKind
-import me.weishu.kernelsu.data.themestore.ThemeStoreMode
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.magica.BootCompletedReceiver
 import me.weishu.kernelsu.ui.util.execKsud
@@ -222,9 +221,6 @@ class SettingsRepositoryImpl : SettingsRepository {
         get() = prefs.getString("support_links_custom_url", "") ?: ""
         set(value) = prefs.edit { putString("support_links_custom_url", value) }
 
-    override var themeStoreMode: String
-        get() = prefs.getString("theme_store_mode", ThemeStoreMode.UNSET) ?: ThemeStoreMode.UNSET
-        set(value) = prefs.edit { putString("theme_store_mode", value) }
     override var layoutVariant: String
         get() = LayoutVariant.fromValue(
             prefs.getString("layout_variant", LayoutVariant.M3E)

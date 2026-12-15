@@ -1,7 +1,11 @@
 @file:Suppress("UnstableApiUsage")
 
 import com.google.protobuf.gradle.id
+import java.io.File
 import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -25,10 +29,37 @@ val managerVersionCode = rootProject.extra["managerVersionCode"] as Int
 val managerVersionName = rootProject.extra["managerVersionName"] as String
 
 val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: false
-val defaultManagerPackageName = if (isPrBuild) "me.yuki.fina.pr" else "me.yuki.fina"
-val defaultManagerName = if (isPrBuild) "FinaSU PR" else "FinaSU"
+val defaultManagerPackageName = "com.nblo.starsu"
+val defaultManagerName = "StarSU"
 val managerPackageName = project.findProperty("KSU_PACKAGE_NAME")?.toString() ?: defaultManagerPackageName
 val managerName = project.findProperty("KSU_NAME")?.toString() ?: defaultManagerName
+
+// StarSU signature binding: derive the expected signing-certificate SHA-256
+// from the keystore used for this build (CI secrets / PR temp key / local
+// keystore.properties) and bake it into BuildConfig + native security.cc.
+// A repackaged APK signed by anyone else fails the runtime check. The
+// fingerprint itself is never committed; it is computed at build time.
+val expectedSignatureSha256: String = run {
+    val storeFile = project.findProperty("KEYSTORE_FILE")?.toString().orEmpty()
+    val storePassword = project.findProperty("KEYSTORE_PASSWORD")?.toString().orEmpty()
+    val keyAlias = project.findProperty("KEY_ALIAS")?.toString().orEmpty()
+    val file = when {
+        storeFile.isBlank() -> null
+        File(storeFile).isAbsolute -> File(storeFile)
+        else -> rootProject.file(storeFile)
+    }
+    if (file == null || !file.exists() || keyAlias.isBlank()) {
+        ""
+    } else {
+        runCatching {
+            val keyStore = KeyStore.getInstance(KeyStore.getDefaultType())
+            file.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
+            val cert = keyStore.getCertificate(keyAlias)
+            MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+                .joinToString("") { "%02x".format(it) }
+        }.getOrDefault("")
+    }
+}
 
 apksign {
     storeFileProperty = "KEYSTORE_FILE"
@@ -151,7 +182,10 @@ android {
         applicationId = managerPackageName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
+        // StarSU: never show PR-build branding/warning in UI or version info.
+        // Signing logic still uses isPrBuild (temp key for PR builds).
+        buildConfigField("boolean", "IS_PR_BUILD", "false")
+        buildConfigField("String", "EXPECTED_SIGNATURE_SHA256", "\"$expectedSignatureSha256\"")
         resValue("string", "app_name", managerName)
 
         externalNativeBuild {
@@ -168,7 +202,7 @@ android {
                     FileInputStream(authFile).use(authProps::load)
                 }
                 val apiToken = authProps.getProperty("api.token", "")
-                val signatureHash = authProps.getProperty("app.signature.hash", "")
+                val signatureHash = expectedSignatureSha256.ifEmpty { authProps.getProperty("app.signature.hash", "") }
                 if (apiToken.isNotEmpty()) {
                     cppFlags += "-DAPI_TOKEN=$apiToken"
                 }
@@ -200,6 +234,49 @@ android {
     compileOptions {
         sourceCompatibility = androidSourceCompatibility
         targetCompatibility = androidTargetCompatibility
+    }
+}
+
+// StarSU launcher/splash artwork is stored as base64 text (starsu-icons/) and
+// decoded into a generated resource directory at build time.
+val starSuIconDir = layout.projectDirectory.dir("starsu-icons")
+val starSuResDir = layout.buildDirectory.dir("generated/starsuRes")
+val starSuAssetsDir = layout.buildDirectory.dir("generated/starsuAssets")
+val decodeStarSuIcons by tasks.registering {
+    inputs.dir(starSuIconDir.asFile)
+    outputs.dir(starSuResDir.get().asFile)
+    outputs.dir(starSuAssetsDir.get().asFile)
+    doLast {
+        val target = starSuResDir.get().dir("mipmap-xxxhdpi").asFile
+        target.mkdirs()
+        starSuIconDir.asFile.listFiles { f -> f.name.endsWith(".png.b64") }?.forEach { encoded ->
+            val name = encoded.name.removeSuffix(".b64")
+            val bytes = Base64.getMimeDecoder().decode(encoded.readText())
+            target.resolve(name).writeBytes(bytes)
+        }
+        val assetTarget = starSuAssetsDir.get().dir("starsu-bg").asFile
+        assetTarget.mkdirs()
+        starSuIconDir.asFile.listFiles { f -> f.name.endsWith(".jpg.b64") }?.forEach { encoded ->
+            val name = encoded.name.removeSuffix(".b64")
+            val bytes = Base64.getMimeDecoder().decode(encoded.readText())
+            assetTarget.resolve(name).writeBytes(bytes)
+        }
+    }
+}
+android {
+    sourceSets {
+        getByName("main") {
+            res.srcDir(starSuResDir.get().asFile)
+            assets.srcDir(starSuAssetsDir.get().asFile)
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(decodeStarSuIcons) }
+tasks.configureEach {
+    if ((name.startsWith("merge") || name.startsWith("generate") || name.startsWith("process")) &&
+        name.contains("Resource")
+    ) {
+        dependsOn(decodeStarSuIcons)
     }
 }
 
