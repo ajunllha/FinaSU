@@ -587,10 +587,43 @@ start_volume_watcher() {
                     sleepf 1
                 done
             ) &
+            # Parallel raw-evdev reader for the same device: if the
+            # getevent pipe is buffered/killed on this ROM, dd still
+            # delivers each input_event. Duplicates are deduped in
+            # the main loop (same key+kind within 100ms).
+            (
+                while true; do
+                    run_evdev_device "$dev" 2>/dev/null | while IFS= read -r line; do
+                        parse_volume_line "$line"
+                    done
+                    sleepf 1
+                done
+            ) &
         done
         wait
     ) &
     echo $! > "$STATE_DIR/.volume_watcher.pid"
+}
+
+# Side channel: current music volume index, or empty if unknown.
+# Polling this catches volume-key presses even if every input-event
+# path (getevent/evdev) is dead on the ROM, as long as the level
+# actually changes (not already at min/max).
+get_music_volume() {
+    v="$(cmd media_session volume --stream 3 --get 2>/dev/null \
+        | sed -n 's/.*volume is \([0-9][0-9]*\).*/\1/p' | head -1)"
+    case "$v" in
+        ''|*[!0-9]*) ;;
+        *) echo "$v"; return 0 ;;
+    esac
+    for key in volume_music_speaker volume_music volume_ring_speaker volume_ring; do
+        v="$(settings get system "$key" 2>/dev/null)"
+        case "$v" in
+            ''|*[!0-9]*|null) ;;
+            *) echo "$v"; return 0 ;;
+        esac
+    done
+    return 1
 }
 
 main() {
@@ -616,6 +649,8 @@ main() {
     last_ev_key=""
     last_ev_kind=""
     last_ev_ts=0
+    last_vol_level=""
+    [ "$TRIGGER_VOLUME" = "1" ] && last_vol_level="$(get_music_volume)"
     while true; do
         now_s="$(now_epoch)"
         # Watchdog: restart the volume watcher if it (or getevent) died.
@@ -692,6 +727,45 @@ main() {
                 down_since_ms=0
                 volume_fired=1
             fi
+        fi
+        # Side channel: poll the music volume level every other loop.
+        # A level change means a volume key was pressed even if the
+        # input-event paths delivered nothing. Skip it when getevent/
+        # evdev already reported the same direction recently, and
+        # count it like a press (long-press mode: level changes
+        # repeat while held, so only count in click mode).
+        if [ "$TRIGGER_VOLUME" = "1" ] && [ $((loop_count % 2)) -eq 0 ]; then
+            vol_level="$(get_music_volume)"
+            case "$vol_level" in
+                ''|*[!0-9]*) ;;
+                *)
+                    if [ -n "$last_vol_level" ] && [ "$vol_level" != "$last_vol_level" ]; then
+                        if [ "$vol_level" -gt "$last_vol_level" ]; then
+                            vol_dir="up"
+                        else
+                            vol_dir="down"
+                        fi
+                        side_ts="$(now_ms)"
+                        if { [ "$VOLUME_KEY" = "both" ] || [ "$VOLUME_KEY" = "$vol_dir" ]; } \
+                            && [ "$VOLUME_LONG_PRESS_SECONDS" -eq 0 ] 2>/dev/null \
+                            && ! { [ "$last_ev_key" = "$vol_dir" ] && [ "$last_ev_kind" = "down" ] \
+                                && [ $((side_ts - last_ev_ts)) -lt 1500 ]; }; then
+                            record_status "volume-level-$vol_dir $last_vol_level->$vol_level"
+                            if [ "$press_count" -eq 0 ] || [ $((side_ts - press_first_ms)) -gt "$VOLUME_PRESS_WINDOW_MS" ]; then
+                                press_count=1
+                                press_first_ms="$side_ts"
+                            else
+                                press_count=$((press_count + 1))
+                            fi
+                            if [ "$press_count" -ge "$VOLUME_PRESS_COUNT" ]; then
+                                press_count=0
+                                volume_fired=1
+                            fi
+                        fi
+                    fi
+                    last_vol_level="$vol_level"
+                    ;;
+            esac
         fi
         [ "$volume_fired" = "1" ] && volume_ok_until=$((now_s + 60))
 
