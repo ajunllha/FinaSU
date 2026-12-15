@@ -247,16 +247,30 @@ reinstall_manager() {
     fi
 
     backup_manager_data
+    record_status "reinstall-uninstalling"
     log "uninstalling $MANAGER_PACKAGE"
     pm uninstall "$MANAGER_PACKAGE" >/dev/null 2>&1
 
     log "installing manager from $BASE_DIR/manager.apk"
-    if install_manager_apk; then
+    install_ok=0
+    round=1
+    while [ "$round" -le 3 ]; do
+        if install_manager_apk; then
+            install_ok=1
+            break
+        fi
+        record_status "reinstall-install-retry-$round"
+        round=$((round + 1))
+        sleep 3
+    done
+    if [ "$install_ok" = "1" ]; then
         restore_manager_data
+        record_status "reinstall-ok"
         log "reinstall ok, launching manager"
         monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
         release_reinstall_lock
     else
+        record_status "reinstall-install-failed"
         log "ERROR: manager not installed after reinstall attempt"
         release_reinstall_lock
         return 1

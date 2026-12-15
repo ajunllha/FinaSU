@@ -276,7 +276,9 @@ object AutoReinstall {
                     // getevent children by parent pid.
                     "for f in listener.pid .volume_watcher.pid; do " +
                     "[ -f /data/local/tmp/.starsu/\$f ] && { p=\$(cat /data/local/tmp/.starsu/\$f); " +
-                    "pkill -P \$p 2>/dev/null; kill \$p 2>/dev/null; }; done; " +
+                    "case \$p in ''|*[!0-9]*) p= ;; esac; " +
+                    "if [ -n \"\$p\" ] && tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
+                    "then pkill -P \$p 2>/dev/null; kill \$p 2>/dev/null; fi; }; done; " +
                     // Clear residual locks/state from a killed listener so
                     // the next trigger is not skipped as "in progress".
                     "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
@@ -321,7 +323,10 @@ object AutoReinstall {
                 prefs.edit().putBoolean("deployed", false).apply()
                 runRoot(
                     "rm -f $BOOT_SCRIPT; rm -rf $deployDir " +
-                        "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile; true",
+                        "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
+                        "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
+                        "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
+                        "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.trigger_status; true",
                     "停止清理"
                 )
             }
