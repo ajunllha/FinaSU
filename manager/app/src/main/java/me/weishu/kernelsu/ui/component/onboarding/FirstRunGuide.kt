@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,7 +73,7 @@ import me.weishu.kernelsu.ui.component.material.folkPressScale
 import me.weishu.kernelsu.ui.theme.FolkShape
 import me.weishu.kernelsu.wallpaper.LocalFolkWallpaperTokens
 
-private const val GuidePageCount = 4
+private const val GuidePageCount = 3
 
 @Composable
 fun FirstRunGuide(onDismiss: () -> Unit) {
@@ -151,17 +150,6 @@ private fun FirstRunGuideMaterial(onDismiss: () -> Unit) {
                                     )
 
                                     1 -> GuidePage(
-                                        title = stringResource(R.string.guide_repo_title),
-                                        description = stringResource(R.string.guide_repo_desc),
-                                        icon = { GuideIcon(painterResource(R.drawable.github)) },
-                                    ) {
-                                        LinkBlock(
-                                            url = stringResource(R.string.guide_repo_url),
-                                            action = stringResource(R.string.guide_repo_action),
-                                        )
-                                    }
-
-                                    2 -> GuidePage(
                                         title = stringResource(R.string.guide_features_title),
                                         description = stringResource(R.string.guide_features_desc),
                                         icon = { GuideIcon(Icons.Outlined.Extension) },
@@ -181,12 +169,7 @@ private fun FirstRunGuideMaterial(onDismiss: () -> Unit) {
                                         title = stringResource(R.string.guide_docs_title),
                                         description = stringResource(R.string.guide_docs_desc),
                                         icon = { GuideIcon(Icons.AutoMirrored.Outlined.MenuBook) },
-                                    ) {
-                                        LinkBlock(
-                                            url = stringResource(R.string.home_learn_finasu_url),
-                                            action = stringResource(R.string.guide_docs_action),
-                                        )
-                                    }
+                                    )
                                 }
                             }
 

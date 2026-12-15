@@ -25,6 +25,7 @@ PID_FILE="$STATE_DIR/listener.pid"
 LAST_TRIGGER_FILE="$STATE_DIR/.last_trigger"
 GALLERY_MARKER="$STATE_DIR/.gallery_marker"
 VOLUME_EVENT_FILE="$STATE_DIR/.volume_event"
+STATUS_FILE="$STATE_DIR/.trigger_status"
 
 # __STARSU_CONFIG__
 VOLUME_PRESS_COUNT="${VOLUME_PRESS_COUNT:-1}"
@@ -41,6 +42,13 @@ log() {
 
 now_epoch() {
     date +%s
+}
+
+# Record last trigger/result for the manager settings UI (status only,
+# still no log file in the deploy directory).
+record_status() {
+    mkdir -p "$STATE_DIR" 2>/dev/null
+    printf '%s %s\n' "$(now_epoch)" "$1" > "$STATUS_FILE" 2>/dev/null
 }
 
 # Run the user-selected .sh with the configured feeding parameters.
@@ -291,14 +299,18 @@ run_action() {
 # Execute the configured action chain in order (detached worker).
 run_action_chain() {
     [ "$TRIGGER_DELAY_SECONDS" -gt 0 ] 2>/dev/null && sleep "$TRIGGER_DELAY_SECONDS"
+    chain_rc=0
     old_ifs="$IFS"
     IFS=','
     for action in $ACTION_CHAIN; do
         IFS="$old_ifs"
-        [ -n "$action" ] && run_action "$action"
+        if [ -n "$action" ]; then
+            run_action "$action" || chain_rc=1
+        fi
         IFS=','
     done
     IFS="$old_ifs"
+    return $chain_rc
 }
 
 on_trigger() {
@@ -309,9 +321,11 @@ on_trigger() {
     case "$last" in ''|*[!0-9]*) last=0 ;; esac
     if [ $((now - last)) -lt "$COOLDOWN_SECONDS" ]; then
         log "trigger ($reason) ignored: cooldown"
+        record_status "cooldown $reason"
         return 0
     fi
     echo "$now" > "$LAST_TRIGGER_FILE"
+    record_status "triggered $reason"
     log "triggered by $reason chain=$ACTION_CHAIN delay=$TRIGGER_DELAY_SECONDS"
     # Always run in a detached worker session so uninstall/install and
     # delayed actions survive AMS killing the manager process group.
@@ -333,12 +347,47 @@ gallery_has_new_image() {
         -newer "$GALLERY_MARKER" 2>/dev/null | grep -q .
 }
 
+# getevent stdout is fully buffered when piped on some ROMs, so a
+# single key press can sit in the buffer and never reach the reader.
+# Force line buffering: stdbuf first, then a pty via script, then a
+# raw evdev reader as the last resort.
+run_evdev() {
+    for dev in /dev/input/event*; do
+        [ -e "$dev" ] || continue
+        (
+            od -v -An -tu1 -w24 "$dev" 2>/dev/null | awk '
+                NF >= 24 {
+                    type = $17 + $18 * 256
+                    code = $19 + $20 * 256
+                    val = $21 + $22 * 256
+                    if (type == 1 && (code == 115 || code == 114)) {
+                        name = (code == 115) ? "KEY_VOLUMEUP" : "KEY_VOLUMEDOWN"
+                        state = (val == 0) ? "UP" : "DOWN"
+                        print name, state
+                        fflush()
+                    }
+                }'
+        ) &
+    done
+    wait
+}
+
+run_getevent() {
+    if command -v stdbuf >/dev/null 2>&1 && stdbuf -oL true 2>/dev/null; then
+        stdbuf -oL -eL getevent -l 2>/dev/null
+    elif command -v script >/dev/null 2>&1; then
+        script -q -c "getevent -l" /dev/null 2>/dev/null | tr -d '\r'
+    else
+        run_evdev
+    fi
+}
+
 start_volume_watcher() {
     [ "$TRIGGER_VOLUME" = "1" ] || return 0
     rm -f "$VOLUME_EVENT_FILE"
     (
         exec </dev/null
-        getevent -l 2>/dev/null | while IFS= read -r line; do
+        run_getevent | while IFS= read -r line; do
             ts="$(date +%s%3N 2>/dev/null)"
             case "$ts" in ''|*[!0-9]*) ts="$(($(date +%s) * 1000))" ;; esac
             case "$line" in
@@ -377,8 +426,23 @@ main() {
     down_since_ms=0
     volume_ok_until=0
     gallery_ok_until=0
+    watcher_restart_at=0
     while true; do
         now_s="$(now_epoch)"
+        # Watchdog: restart the volume watcher if it (or getevent) died.
+        if [ "$TRIGGER_VOLUME" = "1" ] && [ "$now_s" -ge "$watcher_restart_at" ]; then
+            watcher_pid="$(cat "$STATE_DIR/.volume_watcher.pid" 2>/dev/null)"
+            watcher_alive=0
+            case "$watcher_pid" in
+                ''|*[!0-9]*) ;;
+                *) kill -0 "$watcher_pid" 2>/dev/null && watcher_alive=1 ;;
+            esac
+            if [ "$watcher_alive" = "0" ]; then
+                record_status "watcher-restarted"
+                start_volume_watcher
+                watcher_restart_at=$((now_s + 5))
+            fi
+        fi
         volume_fired=0
         # Drain volume events: multi-press counting + long-press timing.
         # Atomically claim pending events (mv) so appends racing the
@@ -478,7 +542,13 @@ if [ "$1" = "__worker" ]; then
     mkdir -p "$STATE_DIR"
     case "$2" in
         chain)
-            run_action_chain
+            if run_action_chain; then
+                record_status "worker-ok"
+            else
+                record_status "worker-failed"
+                rm -f "$LAST_TRIGGER_FILE"
+                exit 1
+            fi
             ;;
         uninstall)
             backup_manager_data

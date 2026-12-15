@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,7 +63,7 @@ import me.weishu.kernelsu.ui.component.coui.SegmentedListItem
 import me.weishu.kernelsu.ui.theme.FolkType
 import me.weishu.kernelsu.wallpaper.LocalFolkWallpaperTokens
 
-private const val CouiGuidePageCount = 4
+private const val CouiGuidePageCount = 3
 
 @Composable
 fun FirstRunGuideCoui(onDismiss: () -> Unit) {
@@ -168,18 +167,6 @@ private fun GuideContentCoui(currentPage: Int) {
 
             1 -> GuidePageCoui(
                 page = page,
-                title = stringResource(R.string.guide_repo_title),
-                description = stringResource(R.string.guide_repo_desc),
-                icon = { GuideIconCoui(painterResource(R.drawable.github)) },
-            ) {
-                LinkBlockCoui(
-                    url = stringResource(R.string.guide_repo_url),
-                    action = stringResource(R.string.guide_repo_action),
-                )
-            }
-
-            2 -> GuidePageCoui(
-                page = page,
                 title = stringResource(R.string.guide_features_title),
                 description = stringResource(R.string.guide_features_desc),
                 icon = { GuideIconCoui(Icons.Outlined.Extension) },
@@ -200,12 +187,7 @@ private fun GuideContentCoui(currentPage: Int) {
                 title = stringResource(R.string.guide_docs_title),
                 description = stringResource(R.string.guide_docs_desc),
                 icon = { GuideIconCoui(Icons.AutoMirrored.Outlined.MenuBook) },
-            ) {
-                LinkBlockCoui(
-                    url = stringResource(R.string.home_learn_finasu_url),
-                    action = stringResource(R.string.guide_docs_action),
-                )
-            }
+            )
         }
     }
 }

@@ -298,10 +298,22 @@ object AutoReinstall {
                     "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
                         "ok=1; for i in 1 2 3 4 5; do sleep 1; " +
                         "p=\$(cat /data/local/tmp/.starsu/listener.pid 2>/dev/null); " +
+                        "w=\$(cat /data/local/tmp/.starsu/.volume_watcher.pid 2>/dev/null); " +
                         "if [ -n \"\$p\" ] && kill -0 \"\$p\" 2>/dev/null && " +
                         "tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
-                        "then ok=0; break; fi; done; [ \$ok -eq 0 ]",
-                    "监听启动校验"
+                        "then " +
+                        // Volume watcher must be alive with a getevent
+                        // (or evdev od) child, otherwise key presses
+                        // are never seen even though deploy "succeeded".
+                        "if [ \"${if (config.triggerVolume) 1 else 0}\" = 1 ]; then " +
+                        "if [ -n \"\$w\" ] && kill -0 \"\$w\" 2>/dev/null && " +
+                        "for d in /proc/[0-9]*; do " +
+                        "tr '\\0' ' ' < \$d/cmdline 2>/dev/null; echo; done | " +
+                        "grep -Eq '[g]etevent -l|[o]d -v -An'; " +
+                        "then ok=0; break; fi; " +
+                        "else ok=0; break; fi; " +
+                        "fi; done; [ \$ok -eq 0 ]",
+                    if (config.triggerVolume) "监听启动校验（音量监听进程）" else "监听启动校验"
                 )
             } else {
                 // Switch off: stop listener (done above) and remove the
@@ -334,6 +346,17 @@ object AutoReinstall {
         if (config.enabled || deployed) {
             apply(context, config)
         }
+    }
+
+    /** Last trigger status recorded by the listener, for settings UI. */
+    suspend fun triggerStatus(): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val stdout = ArrayList<String>()
+            val result = awaitRootShell().newJob()
+                .add("cat /data/local/tmp/.starsu/.trigger_status 2>/dev/null; true")
+                .to(stdout, ArrayList()).exec()
+            if (result.isSuccess) stdout.joinToString(" ").trim().ifBlank { null } else null
+        }.getOrNull()
     }
 
     /** Refresh the deployed APK copy after a manager update, if enabled. */

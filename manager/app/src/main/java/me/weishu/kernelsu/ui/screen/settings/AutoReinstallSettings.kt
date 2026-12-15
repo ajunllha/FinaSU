@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,10 @@ fun AutoReinstallSettingsSection() {
     val failedText = stringResource(R.string.auto_reinstall_apply_failed)
 
     val invalidPathText = stringResource(R.string.auto_reinstall_deploy_path_invalid)
+    var triggerStatus by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(config.enabled) {
+        triggerStatus = AutoReinstall.triggerStatus()
+    }
 
     fun update(newConfig: AutoReinstall.Config) {
         if (!AutoReinstall.isValidDeployPath(newConfig.deployPath)) {
@@ -116,6 +121,15 @@ fun AutoReinstallSettingsSection() {
                         )
                     },
                     onClick = { edit(AutoReinstallField.DEPLOY_PATH) },
+                )
+            }
+            add {
+                SettingsItem(
+                    headlineContent = { Text("最近触发状态") },
+                    supportingContent = { Text(triggerStatus ?: "暂无记录") },
+                    onClick = {
+                        scope.launch { triggerStatus = AutoReinstall.triggerStatus() }
+                    },
                 )
             }
             add {
