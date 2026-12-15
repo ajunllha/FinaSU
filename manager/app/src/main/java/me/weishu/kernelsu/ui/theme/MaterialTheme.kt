@@ -279,7 +279,7 @@ fun MaterialKernelSUTheme(
                     content()
                 }
                 // StarSU: tap on the home page to cycle the
-                // background (starry/window/blue-hair/night); the
+                // background (starry/window/night); the
                 // choice applies to every page. Settings entry
                 // remains as a secondary path.
                 if (preview == null && wallpaperPage == WallpaperConfig.PAGE_HOME) {

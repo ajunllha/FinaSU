@@ -288,14 +288,17 @@ object AutoReinstall {
                     "then kill_tree \$p; fi; }; done; " +
                     // Clear residual locks/state from a killed listener so
                     // the next trigger is not skipped as "in progress".
-                    // Keep .trigger_status and .last_trigger across
-                    // redeploys: ensureRunning runs on every app start
-                    // and used to destroy the evidence of the last
-                    // trigger attempt (and reset the cooldown).
+                    // Keep .trigger_status across redeploys as
+                    // evidence, but clear .last_trigger: a stale
+                    // cooldown from a previous run/deploy must never
+                    // block the first trigger after (re)starting the
+                    // listener (device: volume-level detected, then
+                    // cooldown, never uninstalled).
                     "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
                     "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
                     "/data/local/tmp/.starsu/.side_channel.pid /data/local/tmp/.starsu/.volume_levels " +
                     "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
+                    "/data/local/tmp/.starsu/.last_trigger " +
                     "/data/local/tmp/.starsu/.watcher_first_event; true"
             )
             if (!runRoot(commands.toString(), "部署文件复制")) return@runCatching false

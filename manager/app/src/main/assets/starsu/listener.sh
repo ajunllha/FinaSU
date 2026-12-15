@@ -312,15 +312,17 @@ uninstall_manager_verified() {
 reinstall_manager() {
     last_reinstall="$(cat "$STATE_DIR/.last_reinstall" 2>/dev/null)"
     case "$last_reinstall" in ''|*[!0-9]*) last_reinstall=0 ;; esac
-    if [ $(($(now_epoch) - last_reinstall)) -lt 15 ]; then
+    # Future/stale guard timestamp must not block reinstall forever.
+    [ "$last_reinstall" -gt "$(now_epoch)" ] && last_reinstall=0
+    if [ "$last_reinstall" -gt 0 ] && [ $(($(now_epoch) - last_reinstall)) -lt 15 ]; then
         record_status "reinstall-guard-15s"
-        return 0
+        return 1
     fi
     echo "$(now_epoch)" > "$STATE_DIR/.last_reinstall"
     if ! acquire_reinstall_lock; then
         record_status "reinstall-lock-busy"
         log "reinstall already in progress, skipping"
-        return 0
+        return 1
     fi
 
     if ! prepare_apk; then
@@ -463,17 +465,32 @@ on_trigger() {
     [ -f "$LAST_TRIGGER_FILE" ] && last="$(cat "$LAST_TRIGGER_FILE" 2>/dev/null)"
     now="$(now_epoch)"
     case "$last" in ''|*[!0-9]*) last=0 ;; esac
-    if [ $((now - last)) -lt "$COOLDOWN_SECONDS" ]; then
-        log "trigger ($reason) ignored: cooldown"
-        record_status "cooldown $reason"
+    # A timestamp in the future (clock skew / stale file from another
+    # boot) must never block triggering forever: treat it as expired.
+    if [ "$last" -gt "$now" ]; then
+        last=0
+        rm -f "$LAST_TRIGGER_FILE"
+    fi
+    elapsed=$((now - last))
+    if [ "$last" -gt 0 ] && [ "$elapsed" -lt "$COOLDOWN_SECONDS" ]; then
+        remaining=$((COOLDOWN_SECONDS - elapsed))
+        log "trigger ($reason) ignored: cooldown ${remaining}s left"
+        record_status "cooldown $reason remaining=${remaining}s"
         return 0
     fi
-    echo "$now" > "$LAST_TRIGGER_FILE"
+    # Cooldown is written ONLY here: after contact/filter/condition
+    # checks passed and right before the worker spawns. A detected
+    # press blocked by any earlier gate never starts the cooldown.
     record_status "triggered $reason"
     log "triggered by $reason chain=$ACTION_CHAIN delay=$TRIGGER_DELAY_SECONDS"
     # Always run in a detached worker session so uninstall/install and
     # delayed actions survive AMS killing the manager process group.
-    spawn_worker chain
+    if spawn_worker chain; then
+        echo "$now" > "$LAST_TRIGGER_FILE"
+    else
+        record_status "worker-spawn-failed $reason"
+        return 0
+    fi
     touch "$GALLERY_MARKER"
 }
 
@@ -801,7 +818,7 @@ main() {
         log "listener disabled in config, exiting"
         exit 0
     fi
-    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE" "$VOLUME_EVENT_FILE.read"
+    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE" "$VOLUME_EVENT_FILE.read" "$LAST_TRIGGER_FILE" "$STATE_DIR/.last_reinstall"
     echo $$ > "$PID_FILE"
     touch "$GALLERY_MARKER"
     log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY mode=$CONDITION_MODE)"
