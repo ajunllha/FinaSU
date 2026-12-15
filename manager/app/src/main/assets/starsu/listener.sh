@@ -627,14 +627,71 @@ start_volume_watcher() {
         for dev in $devices; do
             (
                 while true; do
-                    "$GETEVENT" -l "$dev" 2>/dev/null | while IFS= read -r line; do
+                    # Capture stderr: on the test device getevent on
+                    # event1 exited immediately (#63 screenshot) and
+                    # /dev/null hid why (permission/SELinux/args).
+                    "$GETEVENT" -l "$dev" 2>"$STATE_DIR/.getevent_err" | while IFS= read -r line; do
                         parse_volume_line "$line"
                     done
                     # getevent died (or never started): say so in the
                     # status instead of silently looking "started",
                     # then restart it forever.
-                    record_status "watcher-getevent-exited $dev"
+                    ge_err="$(head -1 "$STATE_DIR/.getevent_err" 2>/dev/null | cut -c1-80)"
+                    record_status "watcher-getevent-exited $dev $ge_err"
                     sleepf 1
+                done
+            ) &
+            # Third source, borrowed from the Xianhe watch.sh:
+            # busybox `script -q -c` allocates a pty so getevent
+            # line-flushes into a per-device file, consumed by byte
+            # offset. Runs in parallel with the pipe reader and the
+            # raw evdev reader; duplicates are deduped in the main
+            # loop. (Xianhe's xh_hide su/ADB tricks are NOT used.)
+            (
+                evlog="$STATE_DIR/.ev_$(basename "$dev").log"
+                : > "$evlog" 2>/dev/null
+                (
+                    while true; do
+                        if have_bb; then
+                            "$BB" script -q -c "$GETEVENT -l $dev" /dev/null >> "$evlog" 2>/dev/null
+                        else
+                            "$GETEVENT" -l "$dev" >> "$evlog" 2>/dev/null
+                        fi
+                        sleepf 1
+                    done
+                ) &
+                ev_off=0
+                while true; do
+                    ev_size="$(wc -c < "$evlog" 2>/dev/null)"
+                    case "$ev_size" in ''|*[!0-9]*) ev_size=0 ;; esac
+                    if [ "$ev_size" -lt "$ev_off" ]; then ev_off=0; fi
+                    if [ "$ev_size" -gt "$ev_off" ]; then
+                        chunk="$(tail -c +$((ev_off + 1)) "$evlog" 2>/dev/null)"
+                        # Only consume complete lines; keep a partial
+                        # tail for the next round.
+                        case "$chunk" in
+                            *"
+") ;;
+                            *)
+                                chunk="${chunk%
+*}"
+                                ;;
+                        esac
+                        if [ -n "$chunk" ]; then
+                            ev_off=$((ev_off + ${#chunk} + 1))
+                            printf '%s\n' "$chunk" > "$STATE_DIR/.ev_chunk.$$"
+                            while IFS= read -r line; do
+                                parse_volume_line "$line"
+                            done < "$STATE_DIR/.ev_chunk.$$"
+                            rm -f "$STATE_DIR/.ev_chunk.$$"
+                        fi
+                    fi
+                    # Rotate at 1MB once fully consumed.
+                    if [ "$ev_size" -gt 1048576 ] && [ "$ev_off" -ge "$ev_size" ]; then
+                        : > "$evlog" 2>/dev/null
+                        ev_off=0
+                    fi
+                    sleepf 0.2
                 done
             ) &
             # Parallel raw-evdev reader for the same device: if the
@@ -655,15 +712,25 @@ start_volume_watcher() {
     echo $! > "$STATE_DIR/.volume_watcher.pid"
 }
 
-# Side channel: poll BOTH music (stream 3) and ring (stream 2)
-# volume levels. With no media playing, the volume keys change the
-# ring stream, so watching music alone sees nothing (Build #62).
-# A background refresher does the (timeout-bounded) cmd/settings
-# calls and writes "music ring src_music src_ring" to SIDE_FILE;
-# the main loop only reads that file, so a hung cmd can never
-# block trigger handling. settings fallback uses the plain
-# volume_music / volume_ring keys: the _speaker variants are
-# stale zombie values on many ROMs and must not win.
+# Side channel: poll EVERY audio stream, not just music+ring.
+# #63 device evidence: status bar muted, side-channel music=60(cmd)
+# ring=0(cmd), pressing volume produced no volume-level at all --
+# with ring at 0 / silent, the keys move notification, system,
+# alarm, accessibility or the ringer mode instead, or nothing the
+# old two-stream watcher could see. So track all streams via cmd
+# (music may report percent, others index -- change detection does
+# not care) with settings volume_* fallback, every settings
+# volume_* key (incl. _speaker variants) tracked separately, plus
+# ringer mode / zen mode as a fallback signal. A background
+# refresher writes "name value source" lines to SIDE_FILE; the
+# main loop only reads that file, so a hung cmd can never block
+# trigger handling.
+# Stream list: name:stream_id:settings_key
+SIDE_STREAMS="voice:0:volume_voice system:1:volume_system ring:2:volume_ring music:3:volume_music alarm:4:volume_alarm notification:5:volume_notification bt_sco:6:volume_bluetooth_sco enforced:7:volume_system_enforced dtmf:8:volume_dtmf tts:9:volume_tts accessibility:10:volume_accessibility assistant:11:volume_assistant"
+# Extra settings-only keys tracked separately (speaker variants and
+# friends): a change in any of them is also a volume-key press.
+SIDE_EXTRA_KEYS="volume_music_speaker volume_ring_speaker volume_notification_speaker volume_alarm_speaker volume_system_speaker volume_voice_speaker volume_accessibility_speaker"
+
 get_stream_volume() {
     # $1=stream id  $2=settings key ; echoes "<value> <source>"
     v="$(with_timeout 2 cmd media_session volume --stream "$1" --get 2>/dev/null \
@@ -679,25 +746,49 @@ get_stream_volume() {
     esac
 }
 
+get_settings_value() {
+    # $1=namespace $2=key ; echoes "<value> settings"
+    v="$(with_timeout 2 settings get "$1" "$2" 2>/dev/null)"
+    case "$v" in
+        ''|*[!0-9]*|null) echo "- none" ;;
+        *) echo "$v settings" ;;
+    esac
+}
+
 start_side_channel_refresher() {
     [ "$TRIGGER_VOLUME" = "1" ] || return 0
     rm -f "$SIDE_FILE"
     (
         exec </dev/null
         while true; do
-            # Fetch both streams in parallel: if cmd hangs, each
-            # call times out at 2s, so the cycle stays ~2s instead
-            # of 4s serial.
-            get_stream_volume 3 volume_music > "$SIDE_FILE.music" 2>/dev/null &
-            get_stream_volume 2 volume_ring > "$SIDE_FILE.ring" 2>/dev/null &
+            # Fetch everything in parallel: each call times out at
+            # 2s, so the cycle stays ~2s worst case.
+            for spec in $SIDE_STREAMS; do
+                sname="${spec%%:*}"; rest="${spec#*:}"
+                sid="${rest%%:*}"; skey="${rest#*:}"
+                get_stream_volume "$sid" "$skey" > "$SIDE_FILE.$sname" 2>/dev/null &
+            done
+            for skey in $SIDE_EXTRA_KEYS; do
+                get_settings_value system "$skey" > "$SIDE_FILE.x_$skey" 2>/dev/null &
+            done
+            get_settings_value global zen_mode > "$SIDE_FILE.zen" 2>/dev/null &
+            get_settings_value system mode_ringer > "$SIDE_FILE.ringer" 2>/dev/null &
             wait
-            set -- $(cat "$SIDE_FILE.music" 2>/dev/null)
-            music_v="${1:--}"; music_src="${2:-none}"
-            set -- $(cat "$SIDE_FILE.ring" 2>/dev/null)
-            ring_v="${1:--}"; ring_src="${2:-none}"
-            printf '%s %s %s %s\n' "$music_v" "$ring_v" "$music_src" "$ring_src" \
-                > "$SIDE_FILE.tmp" 2>/dev/null \
-                && mv -f "$SIDE_FILE.tmp" "$SIDE_FILE" 2>/dev/null
+            : > "$SIDE_FILE.tmp"
+            for spec in $SIDE_STREAMS; do
+                sname="${spec%%:*}"
+                set -- $(cat "$SIDE_FILE.$sname" 2>/dev/null)
+                printf '%s %s %s\n' "$sname" "${1:--}" "${2:-none}" >> "$SIDE_FILE.tmp"
+            done
+            for skey in $SIDE_EXTRA_KEYS; do
+                set -- $(cat "$SIDE_FILE.x_$skey" 2>/dev/null)
+                printf 'x_%s %s %s\n' "$skey" "${1:--}" "${2:-none}" >> "$SIDE_FILE.tmp"
+            done
+            set -- $(cat "$SIDE_FILE.zen" 2>/dev/null)
+            printf 'zen %s %s\n' "${1:--}" "${2:-none}" >> "$SIDE_FILE.tmp"
+            set -- $(cat "$SIDE_FILE.ringer" 2>/dev/null)
+            printf 'ringer %s %s\n' "${1:--}" "${2:-none}" >> "$SIDE_FILE.tmp"
+            mv -f "$SIDE_FILE.tmp" "$SIDE_FILE" 2>/dev/null
             sleepf 0.4
         done
     ) &
@@ -728,8 +819,6 @@ main() {
     last_ev_key=""
     last_ev_kind=""
     last_ev_ts=0
-    last_music_level=""
-    last_ring_level=""
     side_announced=0
     side_hold_dir=""
     side_hold_start_ms=0
@@ -769,10 +858,10 @@ main() {
                 ev_kind="$3"
                 case "$ev_ts" in ''|*[!0-9]*) ev_ts="$(now_ms)" ;; esac
                 # Two input devices can both report the same physical
-                # press; drop an identical key+kind within 100ms so
+                # press; drop an identical key+kind within 350ms so
                 # multi-press counting is not doubled.
                 if [ "$ev_key" = "$last_ev_key" ] && [ "$ev_kind" = "$last_ev_kind" ] \
-                    && [ $((ev_ts - last_ev_ts)) -lt 100 ] && [ $((ev_ts - last_ev_ts)) -ge 0 ]; then
+                    && [ $((ev_ts - last_ev_ts)) -lt 350 ] && [ $((ev_ts - last_ev_ts)) -ge 0 ]; then
                     IFS='
 '
                     continue
@@ -813,42 +902,41 @@ main() {
             fi
         fi
         # Side channel: read the refresher's file (never call cmd
-        # here). A music OR ring level change means a volume key
-        # was pressed even if getevent/evdev delivered nothing.
-        # Click mode counts it like a press (deduped against a
-        # getevent press of the same direction within 1.5s).
-        # Long-press mode: repeated same-direction level changes
-        # spanning the long-press duration fire once; a single
-        # click change never fires, and 800ms without a change
-        # means the key was released.
+        # here). A change in ANY tracked stream/key, or in ringer/
+        # zen mode, means a volume key was pressed even if
+        # getevent/evdev delivered nothing. Click mode counts it
+        # like a press (deduped against a getevent press of the
+        # same direction within 1.5s). Long-press mode: repeated
+        # same-direction changes spanning the long-press duration
+        # fire once; a single click change never fires, and 800ms
+        # without a change means the key was released.
         if [ "$TRIGGER_VOLUME" = "1" ] && [ -f "$SIDE_FILE" ]; then
-            set -- $(cat "$SIDE_FILE" 2>/dev/null)
-            music_level="${1:-}"; ring_level="${2:-}"
-            music_src="${3:-none}"; ring_src="${4:-none}"
-            case "$music_level" in ''|*[!0-9]*) music_level="" ;; esac
-            case "$ring_level" in ''|*[!0-9]*) ring_level="" ;; esac
-            if [ "$side_announced" = "0" ] && { [ -n "$music_level" ] || [ -n "$ring_level" ]; }; then
-                side_announced=1
-                record_status "side-channel pid=$$ music=${music_level:-?}($music_src) ring=${ring_level:-?}($ring_src)"
-            fi
             side_dir=""
             side_desc=""
-            if [ -n "$music_level" ] && [ -n "$last_music_level" ] && [ "$music_level" != "$last_music_level" ]; then
-                [ "$music_level" -gt "$last_music_level" ] && side_dir="up" || side_dir="down"
-                side_desc="music $last_music_level->$music_level"
-            fi
-            if [ -n "$ring_level" ] && [ -n "$last_ring_level" ] && [ "$ring_level" != "$last_ring_level" ]; then
-                [ "$ring_level" -gt "$last_ring_level" ] && ring_dir="up" || ring_dir="down"
-                # Both streams moving together = one physical press.
-                if [ -z "$side_dir" ]; then
-                    side_dir="$ring_dir"
-                    side_desc="ring $last_ring_level->$ring_level"
-                else
-                    side_desc="$side_desc ring $last_ring_level->$ring_level"
+            side_init=""
+            while read -r sname sval ssrc; do
+                case "$sname" in ''|*[!a-z0-9_]*) continue ;; esac
+                case "$sval" in ''|*[!0-9]*) continue ;; esac
+                side_init="$side_init $sname=$sval($ssrc)"
+                eval "slast=\${side_last_$sname:-}"
+                if [ -n "$slast" ] && [ "$sval" != "$slast" ]; then
+                    # Direction: level up = volume up, except zen
+                    # (more restrictive = volume down press).
+                    if [ "$sval" -gt "$slast" ]; then sdir="up"; else sdir="down"; fi
+                    [ "$sname" = "zen" ] && { [ "$sdir" = "up" ] && sdir="down" || sdir="up"; }
+                    if [ -z "$side_dir" ]; then
+                        side_dir="$sdir"
+                        side_desc="$sname $slast->$sval"
+                    else
+                        side_desc="$side_desc $sname $slast->$sval"
+                    fi
                 fi
+                eval "side_last_$sname=$sval"
+            done < "$SIDE_FILE"
+            if [ "$side_announced" = "0" ] && [ -n "$side_init" ]; then
+                side_announced=1
+                record_status "side-channel pid=$$$side_init"
             fi
-            [ -n "$music_level" ] && last_music_level="$music_level"
-            [ -n "$ring_level" ] && last_ring_level="$ring_level"
             side_ts="$(now_ms)"
             if [ -n "$side_dir" ] && { [ "$VOLUME_KEY" = "both" ] || [ "$VOLUME_KEY" = "$side_dir" ]; }; then
                 if [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null; then
@@ -879,6 +967,8 @@ main() {
                         volume_fired=1
                     fi
                 fi
+            elif [ -n "$side_dir" ]; then
+                record_status "volume-level-$side_dir $side_desc (key filter $VOLUME_KEY)"
             fi
             # Released: no level change for 800ms ends long-press hold.
             if [ -n "$side_hold_dir" ] && [ $((side_ts - side_hold_last_ms)) -gt 800 ]; then

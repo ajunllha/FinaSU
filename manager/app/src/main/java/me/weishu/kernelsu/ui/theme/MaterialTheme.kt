@@ -5,19 +5,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.RippleConfiguration
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.theme.CouiTheme
@@ -30,7 +39,9 @@ import me.weishu.kernelsu.ui.coui.LocalCouiCapabilities
 import me.weishu.kernelsu.ui.coui.folkCouiColorScheme
 import me.weishu.kernelsu.ui.coui.nativeCouiColorScheme
 import me.weishu.kernelsu.ui.webui.MonetColorsProvider
+import kotlinx.coroutines.launch
 import me.weishu.kernelsu.wallpaper.LocalFolkWallpaperTokens
+import me.weishu.kernelsu.wallpaper.StarSuBackgrounds
 import me.weishu.kernelsu.wallpaper.LocalWallpaperDim
 import me.weishu.kernelsu.wallpaper.LocalWallpaperPage
 import me.weishu.kernelsu.wallpaper.WallpaperConfig
@@ -199,6 +210,7 @@ fun MaterialKernelSUTheme(
                 LocalFolkWallpaperTokens provides wallpaperTokens,
             ) {
                 if (preview == null) MonetColorsProvider.UpdateCss(colorScheme)
+                Box(Modifier.fillMaxSize()) {
                 if (skin == UiSkin.COUI) {
                     val couiDark = if (wallpaperActive) darkNeutral else darkTheme
                     // A wallpaper must not pull the COUI accent back to the M3 palette: the COUI
@@ -265,6 +277,30 @@ fun MaterialKernelSUTheme(
                     }
                 } else {
                     content()
+                }
+                // StarSU: tap on the home page to cycle the
+                // background (starry/window/blue-hair/night); the
+                // choice applies to every page. Settings entry
+                // remains as a secondary path.
+                if (preview == null && wallpaperPage == WallpaperConfig.PAGE_HOME) {
+                    val scope = rememberCoroutineScope()
+                    var bgIndex by remember {
+                        mutableStateOf(StarSuBackgrounds.currentIndex(context))
+                    }
+                    TextButton(
+                        onClick = {
+                            bgIndex = (bgIndex + 1) % StarSuBackgrounds.options.size
+                            scope.launch {
+                                StarSuBackgrounds.applyBackground(context, bgIndex)
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 96.dp),
+                    ) {
+                        Text("背景·" + StarSuBackgrounds.options[bgIndex].first)
+                    }
+                }
                 }
             }
         }
