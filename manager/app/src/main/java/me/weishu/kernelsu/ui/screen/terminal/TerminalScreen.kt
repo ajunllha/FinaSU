@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +54,7 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
     var output by remember { mutableStateOf("") }
     var resultTitle by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
+    var showInput by remember { mutableStateOf(false) }
     var scripts by remember { mutableStateOf<List<String>>(emptyList()) }
     val config = remember { AutoReinstall.load(context) }
     val deployDir = AutoReinstall.deployDir(config)
@@ -106,17 +110,13 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
                 },
             ),
         )
-        OutlinedTextField(
-            value = command,
-            onValueChange = { command = it },
-            label = { Text(stringResource(R.string.terminal_command)) },
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            singleLine = false,
-        )
+        // No resident input box: tapping 执行 pops the command
+        // input dialog; confirming (or pressing enter) runs it as
+        // root and shows output + exit code in the result dialog.
         Button(
-            onClick = { if (command.isNotBlank()) execute(command, command) },
+            onClick = { showInput = true },
             enabled = !running,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 12.dp),
         ) {
             Text(stringResource(if (running) R.string.terminal_running else R.string.terminal_run))
         }
@@ -144,6 +144,49 @@ fun TerminalPager(bottomInnerPadding: Dp, isCurrentPage: Boolean) {
                 modifier = Modifier.padding(top = 16.dp),
             )
         }
+    }
+
+    if (showInput) {
+        AlertDialog(
+            onDismissRequest = { showInput = false },
+            title = { Text(stringResource(R.string.terminal_command)) },
+            text = {
+                OutlinedTextField(
+                    value = command,
+                    onValueChange = { command = it },
+                    label = { Text(stringResource(R.string.terminal_command)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (command.isNotBlank()) {
+                                showInput = false
+                                execute(command, command)
+                            }
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (command.isNotBlank()) {
+                            showInput = false
+                            execute(command, command)
+                        }
+                    },
+                    enabled = command.isNotBlank() && !running,
+                ) {
+                    Text(stringResource(R.string.terminal_run))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInput = false }) {
+                    Text(stringResource(R.string.terminal_close))
+                }
+            },
+        )
     }
 
     val title = resultTitle
