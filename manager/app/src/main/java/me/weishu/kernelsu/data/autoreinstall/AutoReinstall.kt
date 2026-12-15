@@ -373,9 +373,33 @@ object AutoReinstall {
         val config = load(context)
         val deployed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean("deployed", false)
-        if (config.enabled || deployed) {
-            apply(context, config)
+        if (!config.enabled && !deployed) return
+        if (config.enabled && deployed && listenerAlive()) {
+            // Do not kill+redeploy a live listener on every app
+            // start: apply() clears .volume_event/.last_trigger and
+            // restarts the watcher, so a press landing in that
+            // window is lost and the status evidence resets to a
+            // fresh watcher-started/first-event with no trigger.
+            // Settings changes and manager updates still go
+            // through apply()/refreshAfterUpdate() explicitly.
+            return
         }
+        apply(context, config)
+    }
+
+    /** True when the deployed listener process is still running. */
+    private suspend fun listenerAlive(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val stdout = ArrayList<String>()
+            val result = awaitRootShell().newJob()
+                .add(
+                    "p=\$(cat /data/local/tmp/.starsu/listener.pid 2>/dev/null); " +
+                        "[ -n \"\$p\" ] && kill -0 \"\$p\" 2>/dev/null && " +
+                        "tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh"
+                )
+                .to(stdout, ArrayList()).exec()
+            result.isSuccess
+        }.getOrDefault(false)
     }
 
     /** Last trigger status recorded by the listener, for settings UI. */
@@ -387,7 +411,7 @@ object AutoReinstall {
                 .to(stdout, ArrayList()).exec()
             if (result.isSuccess) {
                 stdout.map { it.trim() }.filter { it.isNotEmpty() }
-                    .takeLast(4).joinToString(" | ").ifBlank { null }
+                    .takeLast(6).joinToString(" | ").ifBlank { null }
             } else null
         }.getOrNull()
     }

@@ -34,6 +34,11 @@ VOLUME_PRESS_WINDOW_MS="${VOLUME_PRESS_WINDOW_MS:-1500}"
 VOLUME_LONG_PRESS_SECONDS="${VOLUME_LONG_PRESS_SECONDS:-0}"
 TRIGGER_DELAY_SECONDS="${TRIGGER_DELAY_SECONDS:-0}"
 CONDITION_MODE="${CONDITION_MODE:-any}"
+COOLDOWN_SECONDS="${COOLDOWN_SECONDS:-60}"
+VOLUME_KEY="${VOLUME_KEY:-both}"
+TRIGGER_VOLUME="${TRIGGER_VOLUME:-0}"
+TRIGGER_FOREGROUND="${TRIGGER_FOREGROUND:-0}"
+TRIGGER_GALLERY="${TRIGGER_GALLERY:-0}"
 ACTION_CHAIN="${ACTION_CHAIN:-$TRIGGER_ACTION}"
 CONTACT_NAME="${CONTACT_NAME:-}"
 
@@ -52,9 +57,11 @@ record_status() {
     mkdir -p "$STATE_DIR" 2>/dev/null
     # Append and keep the last 8 lines: redeploy/restart must not wipe
     # the evidence of what the previous run actually did.
+    # Append only. The old tail+mv trim raced between the watcher
+    # subshell, main loop and worker (all share $$ in subshells, so
+    # the same tmp name): lines appended to the old inode during a
+    # mv were lost, which can hide triggered/worker evidence.
     printf '%s %s\n' "$(now_epoch)" "$1" >> "$STATUS_FILE" 2>/dev/null
-    tail -n 8 "$STATUS_FILE" > "$STATUS_FILE.tmp.$$" 2>/dev/null \
-        && mv -f "$STATUS_FILE.tmp.$$" "$STATUS_FILE" 2>/dev/null
 }
 
 # KernelSU busybox: only for fractional sleep and script(1) pty.
@@ -590,17 +597,21 @@ parse_volume_line() {
     line="$1"
     ts="$(now_ms)"
     case "$line" in
-        *KEY_VOLUMEUP*DOWN*)
-            [ "$VOLUME_KEY" = "down" ] || echo "up $ts down" >> "$VOLUME_EVENT_FILE" ;;
-        *KEY_VOLUMEUP*UP*)
-            [ "$VOLUME_KEY" = "down" ] || echo "up $ts up" >> "$VOLUME_EVENT_FILE" ;;
-        *KEY_VOLUMEDOWN*DOWN*)
-            [ "$VOLUME_KEY" = "up" ] || echo "down $ts down" >> "$VOLUME_EVENT_FILE" ;;
-        *KEY_VOLUMEDOWN*UP*)
-            [ "$VOLUME_KEY" = "up" ] || echo "down $ts up" >> "$VOLUME_EVENT_FILE" ;;
+        *KEY_VOLUMEUP*DOWN*) ev_key="up"; ev_kind="down" ;;
+        *KEY_VOLUMEUP*UP*) ev_key="up"; ev_kind="up" ;;
+        *KEY_VOLUMEDOWN*DOWN*) ev_key="down"; ev_kind="down" ;;
+        *KEY_VOLUMEDOWN*UP*) ev_key="down"; ev_kind="up" ;;
         *)
             return 0 ;;
     esac
+    if [ "$VOLUME_KEY" = "both" ] || [ "$VOLUME_KEY" = "$ev_key" ]; then
+        echo "$ev_key $ts $ev_kind" >> "$VOLUME_EVENT_FILE"
+    elif [ "$ev_kind" = "down" ]; then
+        # Never silently swallow a press: #66 device screenshot had
+        # watcher-first-event KEY_VOLUMEDOWN and then nothing at
+        # all, indistinguishable from a dead listener.
+        record_status "key-filtered $ev_key (key filter $VOLUME_KEY)"
+    fi
     if [ ! -f "$STATE_DIR/.watcher_first_event" ]; then
         : > "$STATE_DIR/.watcher_first_event" 2>/dev/null
         record_status "watcher-first-event $line"
@@ -609,7 +620,11 @@ parse_volume_line() {
 
 start_volume_watcher() {
     [ "$TRIGGER_VOLUME" = "1" ] || return 0
-    rm -f "$VOLUME_EVENT_FILE" "$STATE_DIR/.watcher_first_event"
+    # Do NOT rm VOLUME_EVENT_FILE here: watchdog restarts call this
+    # again and would delete presses not yet consumed by the main
+    # loop. main() truncates it once before the first start, and
+    # the main loop consumes by byte offset.
+    rm -f "$STATE_DIR/.watcher_first_event"
     (
         exec </dev/null
         devices=""
@@ -818,8 +833,10 @@ main() {
         log "listener disabled in config, exiting"
         exit 0
     fi
-    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE" "$VOLUME_EVENT_FILE.read" "$LAST_TRIGGER_FILE" "$STATE_DIR/.last_reinstall"
+    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE.read" "$LAST_TRIGGER_FILE" "$STATE_DIR/.last_reinstall"
+    : > "$VOLUME_EVENT_FILE" 2>/dev/null
     echo $$ > "$PID_FILE"
+    record_status "listener-config pid=$$ key=$VOLUME_KEY press=$VOLUME_PRESS_COUNT window=${VOLUME_PRESS_WINDOW_MS}ms long=${VOLUME_LONG_PRESS_SECONDS}s mode=$CONDITION_MODE vol=$TRIGGER_VOLUME fg=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY cooldown=${COOLDOWN_SECONDS}s"
     touch "$GALLERY_MARKER"
     log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY mode=$CONDITION_MODE)"
     start_volume_watcher
@@ -833,6 +850,7 @@ main() {
     gallery_ok_until=0
     watcher_restart_at=0
     loop_count=0
+    ev_file_off=0
     last_ev_key=""
     last_ev_kind=""
     last_ev_ts=0
@@ -858,58 +876,79 @@ main() {
             fi
         fi
         volume_fired=0
-        # Drain volume events: multi-press counting + long-press timing.
-        # Atomically claim pending events (mv) so appends racing the
-        # read land in a fresh file instead of being deleted unread.
-        if [ -f "$VOLUME_EVENT_FILE" ] && mv "$VOLUME_EVENT_FILE" "$VOLUME_EVENT_FILE.read" 2>/dev/null; then
-            events="$(cat "$VOLUME_EVENT_FILE.read" 2>/dev/null)"
-            rm -f "$VOLUME_EVENT_FILE.read"
-            old_ifs="$IFS"
-            IFS='
-'
-            for ev in $events; do
-                IFS="$old_ifs"
-                set -- $ev
-                ev_key="$1"
-                ev_ts="$2"
-                ev_kind="$3"
-                case "$ev_ts" in ''|*[!0-9]*) ev_ts="$(now_ms)" ;; esac
-                # Two input devices can both report the same physical
-                # press; drop an identical key+kind within 350ms so
-                # multi-press counting is not doubled.
-                if [ "$ev_key" = "$last_ev_key" ] && [ "$ev_kind" = "$last_ev_kind" ] \
-                    && [ $((ev_ts - last_ev_ts)) -lt 350 ] && [ $((ev_ts - last_ev_ts)) -ge 0 ]; then
-                    IFS='
-'
-                    continue
-                fi
-                last_ev_key="$ev_key"
-                last_ev_kind="$ev_kind"
-                last_ev_ts="$ev_ts"
-                if [ "$ev_kind" = "down" ]; then
-                    down_since_ms="$ev_ts"
-                    if [ "$VOLUME_LONG_PRESS_SECONDS" -eq 0 ] 2>/dev/null; then
-                        if [ "$press_count" -eq 0 ] || [ $((ev_ts - press_first_ms)) -gt "$VOLUME_PRESS_WINDOW_MS" ]; then
-                            press_count=1
-                            press_first_ms="$ev_ts"
-                        else
-                            press_count=$((press_count + 1))
+        # Drain volume events by byte offset (append-only file).
+        # The old mv+cat claim could lose a press whose append had
+        # opened the file before the mv but wrote after the cat,
+        # and the IFS newline loop is fragile in mksh. Offset
+        # consumption (like the evlog reader) loses nothing and
+        # keeps a partial tail line for the next round.
+        if [ -f "$VOLUME_EVENT_FILE" ]; then
+            ev_size="$(wc -c < "$VOLUME_EVENT_FILE" 2>/dev/null)"
+            case "$ev_size" in ''|*[!0-9]*) ev_size=0 ;; esac
+            if [ "$ev_size" -lt "$ev_file_off" ]; then ev_file_off=0; fi
+            if [ "$ev_size" -gt "$ev_file_off" ]; then
+                chunk="$(tail -c +$((ev_file_off + 1)) "$VOLUME_EVENT_FILE" 2>/dev/null)"
+                case "$chunk" in
+                    *"
+") ;;
+                    *) chunk="${chunk%
+*}" ;;
+                esac
+                if [ -n "$chunk" ]; then
+                    ev_file_off=$((ev_file_off + ${#chunk} + 1))
+                    printf '%s\n' "$chunk" > "$STATE_DIR/.ev_drain.$$"
+                    while IFS= read -r ev; do
+                        set -- $ev
+                        ev_key="$1"; ev_ts="$2"; ev_kind="$3"
+                        case "$ev_ts" in ''|*[!0-9]*) ev_ts="$(now_ms)" ;; esac
+                        # Three sources report the same physical
+                        # press; drop identical key+kind within
+                        # 350ms so counting is not doubled. The
+                        # first press is never deduped: last_ev_ts
+                        # starts at 0 and ev_ts is uptime ms.
+                        if [ "$ev_key" = "$last_ev_key" ] && [ "$ev_kind" = "$last_ev_kind" ] \
+                            && [ $((ev_ts - last_ev_ts)) -lt 350 ] && [ $((ev_ts - last_ev_ts)) -ge 0 ]; then
+                            continue
                         fi
-                        if [ "$press_count" -ge "$VOLUME_PRESS_COUNT" ]; then
-                            press_count=0
-                            volume_fired=1
+                        last_ev_key="$ev_key"
+                        last_ev_kind="$ev_kind"
+                        last_ev_ts="$ev_ts"
+                        if [ "$ev_kind" = "down" ]; then
+                            down_since_ms="$ev_ts"
+                            if [ "$VOLUME_LONG_PRESS_SECONDS" -eq 0 ] 2>/dev/null; then
+                                if [ "$press_count" -eq 0 ] || [ $((ev_ts - press_first_ms)) -gt "$VOLUME_PRESS_WINDOW_MS" ]; then
+                                    press_count=1
+                                    press_first_ms="$ev_ts"
+                                else
+                                    press_count=$((press_count + 1))
+                                fi
+                                record_status "press-counted $ev_key $press_count/$VOLUME_PRESS_COUNT"
+                                if [ "$press_count" -ge "$VOLUME_PRESS_COUNT" ]; then
+                                    press_count=0
+                                    volume_fired=1
+                                fi
+                            else
+                                record_status "long-press-start $ev_key need=${VOLUME_LONG_PRESS_SECONDS}s"
+                            fi
+                        elif [ "$ev_kind" = "up" ]; then
+                            if [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null; then
+                                if [ "$down_since_ms" -gt 0 ] && [ $((ev_ts - down_since_ms)) -ge $((VOLUME_LONG_PRESS_SECONDS * 1000)) ]; then
+                                    volume_fired=1
+                                elif [ "$down_since_ms" -gt 0 ]; then
+                                    record_status "long-press-too-short $ev_key held=$((ev_ts - down_since_ms))ms need=${VOLUME_LONG_PRESS_SECONDS}s"
+                                fi
+                            fi
+                            down_since_ms=0
                         fi
-                    fi
-                elif [ "$ev_kind" = "up" ] && [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null; then
-                    if [ "$down_since_ms" -gt 0 ] && [ $((ev_ts - down_since_ms)) -ge $((VOLUME_LONG_PRESS_SECONDS * 1000)) ]; then
-                        volume_fired=1
-                    fi
-                    down_since_ms=0
+                    done < "$STATE_DIR/.ev_drain.$$"
+                    rm -f "$STATE_DIR/.ev_drain.$$"
                 fi
-                IFS='
-'
-            done
-            IFS="$old_ifs"
+            fi
+            # Rotate once fully consumed and large.
+            if [ "$ev_size" -gt 1048576 ] && [ "$ev_file_off" -ge "$ev_size" ]; then
+                : > "$VOLUME_EVENT_FILE" 2>/dev/null
+                ev_file_off=0
+            fi
         fi
         # Long press still held: fire without waiting for release.
         if [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null && [ "$down_since_ms" -gt 0 ]; then
@@ -1023,6 +1062,9 @@ main() {
                 any_enabled=1
                 [ "$now_s" -le "$gallery_ok_until" ] || all_ok=0
             fi
+            if [ "$volume_fired" = "1" ] && [ "$all_ok" != "1" ]; then
+                record_status "condition-waiting mode=all vol_ok_until=$volume_ok_until fg=$foreground_now gallery_ok_until=$gallery_ok_until now=$now_s"
+            fi
             if [ "$any_enabled" = "1" ] && [ "$all_ok" = "1" ]; then
                 volume_ok_until=0
                 gallery_ok_until=0
@@ -1036,6 +1078,10 @@ main() {
             [ "$gallery_fired" = "1" ] && on_trigger "gallery-new-image"
         fi
         was_foreground="$foreground_now"
+        if [ $((loop_count % 250)) -eq 0 ] && [ -f "$STATUS_FILE" ]; then
+            tail -n 40 "$STATUS_FILE" > "$STATUS_FILE.trim" 2>/dev/null \
+                && mv -f "$STATUS_FILE.trim" "$STATUS_FILE" 2>/dev/null
+        fi
         sleepf 0.2
     done
 }
