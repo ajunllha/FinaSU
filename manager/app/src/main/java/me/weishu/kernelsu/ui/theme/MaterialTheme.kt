@@ -128,11 +128,12 @@ fun MaterialKernelSUTheme(
     // while the text inside it is still interpolating, leaving a transient low-contrast frame.
     val animatedColorScheme = adaptedColorScheme.animateAsState()
     val wallpaperTokens = if (wallpaperActive) {
-        // StarSU: the home page is more transparent (frosted glass over the
-        // starry background); other pages keep the configured opacity.
+        // StarSU: the home page is more transparent so the photo
+        // background (and the person in it) shows through the cards;
+        // other pages keep the configured opacity over the starry sky.
         val effectiveOpacity = previewWallpaper?.opacity
             ?: if (wallpaperPage == WallpaperConfig.PAGE_HOME) {
-                minOf(WallpaperConfig.opacity, 0.45f)
+                minOf(WallpaperConfig.opacity, 0.30f)
             } else {
                 WallpaperConfig.opacity
             }
