@@ -51,6 +51,32 @@ record_status() {
     printf '%s %s\n' "$(now_epoch)" "$1" > "$STATUS_FILE" 2>/dev/null
 }
 
+# KernelSU busybox: only for fractional sleep and script(1) pty.
+# System tools (getevent/pm/dumpsys) must stay system paths.
+BB="/data/adb/ksu/bin/busybox"
+have_bb() { [ -x "$BB" ]; }
+sleepf() { if have_bb; then "$BB" sleep "$1" 2>/dev/null || sleep 1; else sleep 1; fi; }
+GETEVENT=/system/bin/getevent
+[ -x "$GETEVENT" ] || GETEVENT=getevent
+
+# Millisecond clock from /proc/uptime (monotonic; date +%s%3N is not
+# reliable on toybox). Used for press duration / multi-press windows.
+now_ms() {
+    t="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
+    case "$t" in
+        *.*)
+            sec="${t%.*}"; frac="${t#*.}"
+            frac="$(printf '%s' "$frac" | cut -c1-2)"
+            case "$frac" in ''|*[!0-9]*) frac=0 ;; esac
+            frac="${frac#0}"
+            [ -n "$frac" ] || frac=0
+            echo $((sec * 1000 + frac * 10))
+            ;;
+        ''|*[!0-9]*) echo $(($(date +%s) * 1000)) ;;
+        *) echo $((t * 1000)) ;;
+    esac
+}
+
 # Run the user-selected .sh with the configured feeding parameters.
 run_user_script() {
     script_path=""
@@ -180,9 +206,11 @@ install_manager_apk() {
     attempt=1
     while [ "$attempt" -le 3 ]; do
         if [ "$#" -gt 1 ]; then
-            pm install-multiple -r "$@" >/dev/null 2>&1
+            pm install-multiple -r -d -g --user 0 "$@" >/dev/null 2>&1
         else
-            pm install -r "$1" >/dev/null 2>&1 || \
+            # su -c avoids Failed transaction from a non-su session.
+            su -c "pm install -r -d -g --user 0 '$1'" </dev/null >/dev/null 2>&1 || \
+                pm install -r -d -g --user 0 "$1" >/dev/null 2>&1 || \
                 cat "$1" | pm install -r -S "$(wc -c < "$1")" >/dev/null 2>&1
         fi
         if [ -n "$(pm path "$MANAGER_PACKAGE" 2>/dev/null)" ]; then
@@ -230,6 +258,13 @@ release_reinstall_lock() {
 }
 
 reinstall_manager() {
+    last_reinstall="$(cat "$STATE_DIR/.last_reinstall" 2>/dev/null)"
+    case "$last_reinstall" in ''|*[!0-9]*) last_reinstall=0 ;; esac
+    if [ $(($(now_epoch) - last_reinstall)) -lt 15 ]; then
+        record_status "reinstall-guard-15s"
+        return 0
+    fi
+    echo "$(now_epoch)" > "$STATE_DIR/.last_reinstall"
     if ! acquire_reinstall_lock; then
         log "reinstall already in progress, skipping"
         return 0
@@ -267,7 +302,8 @@ reinstall_manager() {
         restore_manager_data
         record_status "reinstall-ok"
         log "reinstall ok, launching manager"
-        monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+        su -c "monkey -p '$MANAGER_PACKAGE' -c android.intent.category.LAUNCHER 1 --pct-syskeys 0 --pct-nav 0" </dev/null >/dev/null 2>&1 || \
+            monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
         release_reinstall_lock
     else
         record_status "reinstall-install-failed"
@@ -347,7 +383,36 @@ on_trigger() {
     touch "$GALLERY_MARKER"
 }
 
+FG_FILE="$STATE_DIR/.foreground_pkg"
+# dumpsys can block for seconds; a background loop refreshes the
+# foreground package to a file every second, the main loop only reads.
+start_foreground_refresher() {
+    [ "$TRIGGER_FOREGROUND" = "1" ] || return 0
+    (
+        exec </dev/null
+        while true; do
+            pkg="$(dumpsys activity activities 2>/dev/null \
+                | grep -m1 -E 'topResumedActivity|mResumedActivity' \
+                | grep -oE '[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+/[a-zA-Z0-9_.$]+' \
+                | head -1 | cut -d/ -f1)"
+            if [ -z "$pkg" ]; then
+                pkg="$(dumpsys window 2>/dev/null \
+                    | grep -m1 -E 'mCurrentFocus|mFocusedApp' \
+                    | grep -oE '[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+/[a-zA-Z0-9_.$]+' \
+                    | head -1 | cut -d/ -f1)"
+            fi
+            [ -n "$pkg" ] && printf '%s' "$pkg" > "$FG_FILE"
+            sleepf 1
+        done
+    ) &
+}
+
 foreground_package() {
+    pkg="$(cat "$FG_FILE" 2>/dev/null)"
+    if [ -n "$pkg" ]; then
+        echo "$pkg"
+        return 0
+    fi
     dumpsys activity activities 2>/dev/null \
         | grep -m1 -E 'topResumedActivity|mResumedActivity' \
         | sed -n 's/.* \([a-zA-Z0-9_.]*\)\/.*/\1/p'
@@ -361,44 +426,46 @@ gallery_has_new_image() {
         -newer "$GALLERY_MARKER" 2>/dev/null | grep -q .
 }
 
-# Volume-key event source. Plain `getevent -l` is the main path:
-# AOSP getevent disables stdout buffering (setbuf NULL), so events
-# arrive line by line through the pipe; this is what worked on real
-# devices in earlier builds. Do NOT wrap it in stdbuf/script: neither
-# exists in Android toybox, and falling through to a buffered reader
-# silently swallows every key press. Raw evdev is only a fallback for
-# ROMs without getevent, read one 24-byte input_event at a time with
-# dd so no stdio block buffering can hold events back.
-run_evdev() {
+# Volume-key event source, after hard-won device experience:
+# 1. `getevent -l` without a device argument does not stream on some
+#    ROMs: scan /dev/input/event* with `getevent -p`, keep devices
+#    whose caps contain 0072 (VOLUMEDOWN) / 0073 (VOLUMEUP), and
+#    listen to each device explicitly.
+# 2. Redirecting getevent to a file is 4KB block-buffered and sparse
+#    key events never appear: busybox `script -q -c` allocates a pty
+#    so output is line-flushed. (stdbuf/script do not exist in
+#    toybox; busybox ships with KernelSU at /data/adb/ksu/bin.)
+# 3. getevent children drop out: each device loop restarts forever.
+# Events land in per-device files under STATE_DIR (not a log; capped
+# and truncated) and are consumed by byte offset, then normalized
+# into VOLUME_EVENT_FILE for the main loop's press logic.
+find_volume_devices() {
     for dev in /dev/input/event*; do
         [ -e "$dev" ] || continue
-        (
-            while true; do
-                dd if="$dev" bs=24 count=1 2>/dev/null | od -v -An -tu1 | awk '
-                    NF >= 24 {
-                        type = $17 + $18 * 256
-                        code = $19 + $20 * 256
-                        val = $21 + $22 * 256
-                        if (type == 1 && (code == 115 || code == 114)) {
-                            name = (code == 115) ? "KEY_VOLUMEUP" : "KEY_VOLUMEDOWN"
-                            state = (val == 0) ? "UP" : "DOWN"
-                            print name, state
-                        }
-                    }'
-            done
-        ) &
+        caps="$("$GETEVENT" -p "$dev" 2>/dev/null)"
+        case "$caps" in
+            *0072*|*0073*) echo "$dev" ;;
+        esac
     done
-    wait
 }
 
-run_getevent() {
-    if command -v getevent >/dev/null 2>&1; then
-        record_status "watcher-started getevent"
-        getevent -l 2>/dev/null
-    else
-        record_status "watcher-started evdev-dd"
-        run_evdev
-    fi
+# Raw evdev fallback for ROMs without getevent: one 24-byte
+# input_event per dd, so no stdio buffering can hold events back.
+run_evdev_device() {
+    dev="$1"
+    while true; do
+        dd if="$dev" bs=24 count=1 2>/dev/null | od -v -An -tu1 | awk '
+            NF >= 24 {
+                type = $17 + $18 * 256
+                code = $19 + $20 * 256
+                val = $21 + $22 * 256
+                if (type == 1 && (code == 115 || code == 114)) {
+                    name = (code == 115) ? "KEY_VOLUMEUP" : "KEY_VOLUMEDOWN"
+                    state = (val == 0) ? "UP" : "DOWN"
+                    print name, state
+                }
+            }'
+    done
 }
 
 start_volume_watcher() {
@@ -407,31 +474,85 @@ start_volume_watcher() {
     (
         exec </dev/null
         first_event=1
-        run_getevent | while IFS= read -r line; do
-            ts="$(date +%s%3N 2>/dev/null)"
-            case "$ts" in ''|*[!0-9]*) ts="$(($(date +%s) * 1000))" ;; esac
-            case "$line" in
-                *KEY_VOLUMEUP*DOWN*)
-                    [ "$VOLUME_KEY" = "down" ] || echo "up $ts down" >> "$VOLUME_EVENT_FILE"
-                    ;;
-                *KEY_VOLUMEUP*UP*)
-                    [ "$VOLUME_KEY" = "down" ] || echo "up $ts up" >> "$VOLUME_EVENT_FILE"
-                    ;;
-                *KEY_VOLUMEDOWN*DOWN*)
-                    [ "$VOLUME_KEY" = "up" ] || echo "down $ts down" >> "$VOLUME_EVENT_FILE"
-                    ;;
-                *KEY_VOLUMEDOWN*UP*)
-                    [ "$VOLUME_KEY" = "up" ] || echo "down $ts up" >> "$VOLUME_EVENT_FILE"
-                    ;;
-                *)
+        devices=""
+        if command -v "$GETEVENT" >/dev/null 2>&1 || [ -x "$GETEVENT" ]; then
+            devices="$(find_volume_devices)"
+        fi
+        if [ -z "$devices" ] && [ ! -x "$GETEVENT" ] && ! command -v getevent >/dev/null 2>&1; then
+            record_status "watcher-started evdev-dd"
+            for dev in /dev/input/event*; do
+                [ -e "$dev" ] || continue
+                run_evdev_device "$dev" >> "$STATE_DIR/.ev.$(basename "$dev")" 2>/dev/null &
+            done
+            devices="$(ls /dev/input/event* 2>/dev/null)"
+        elif [ -z "$devices" ]; then
+            record_status "watcher-no-volume-device"
+            # Keep rescanning: input devices can appear late.
+            while [ -z "$devices" ]; do
+                sleepf 2
+                devices="$(find_volume_devices)"
+            done
+        fi
+        record_status "watcher-started getevent $devices"
+        for dev in $devices; do
+            evfile="$STATE_DIR/.ev.$(basename "$dev")"
+            : > "$evfile" 2>/dev/null
+            eval "off_$(basename "$dev")=0"
+            (
+                while true; do
+                    if have_bb; then
+                        "$BB" script -q -c "$GETEVENT -l $dev" /dev/null >> "$evfile" 2>/dev/null
+                    else
+                        "$GETEVENT" -l "$dev" >> "$evfile" 2>/dev/null
+                    fi
+                    sleepf 1
+                done
+            ) &
+        done
+        # Byte-offset consumption of the per-device event files.
+        while true; do
+            for dev in $devices; do
+                name="$(basename "$dev")"
+                evfile="$STATE_DIR/.ev.$name"
+                [ -f "$evfile" ] || continue
+                size="$(wc -c < "$evfile" 2>/dev/null || echo 0)"
+                eval "off=\$off_$name"
+                case "$off" in ''|*[!0-9]*) off=0 ;; esac
+                if [ "$size" -gt 1048576 ]; then
+                    : > "$evfile" 2>/dev/null
+                    eval "off_$name=0"
                     continue
-                    ;;
-            esac
-            # Diagnostics for the settings UI: prove events reach us.
-            if [ "$first_event" = "1" ]; then
-                first_event=0
-                record_status "watcher-first-event $line"
-            fi
+                fi
+                [ "$size" -le "$off" ] && continue
+                chunk="$(tail -c +$((off + 1)) "$evfile" 2>/dev/null)"
+                eval "off_$name=$size"
+                printf '%s\n' "$chunk" > "$STATE_DIR/.chunk"
+                while IFS= read -r line; do
+                    ts="$(now_ms)"
+                    case "$line" in
+                        *KEY_VOLUMEUP*DOWN*)
+                            [ "$VOLUME_KEY" = "down" ] || echo "up $ts down" >> "$VOLUME_EVENT_FILE"
+                            ;;
+                        *KEY_VOLUMEUP*UP*)
+                            [ "$VOLUME_KEY" = "down" ] || echo "up $ts up" >> "$VOLUME_EVENT_FILE"
+                            ;;
+                        *KEY_VOLUMEDOWN*DOWN*)
+                            [ "$VOLUME_KEY" = "up" ] || echo "down $ts down" >> "$VOLUME_EVENT_FILE"
+                            ;;
+                        *KEY_VOLUMEDOWN*UP*)
+                            [ "$VOLUME_KEY" = "up" ] || echo "down $ts up" >> "$VOLUME_EVENT_FILE"
+                            ;;
+                        *)
+                            continue
+                            ;;
+                    esac
+                    if [ "$first_event" = "1" ]; then
+                        first_event=0
+                        record_status "watcher-first-event $line"
+                    fi
+                done < "$STATE_DIR/.chunk"
+            done
+            sleepf 0.2
         done
     ) &
     echo $! > "$STATE_DIR/.volume_watcher.pid"
@@ -448,6 +569,7 @@ main() {
     touch "$GALLERY_MARKER"
     log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY mode=$CONDITION_MODE)"
     start_volume_watcher
+    start_foreground_refresher
     was_foreground=0
     press_count=0
     press_first_ms=0
@@ -455,6 +577,7 @@ main() {
     volume_ok_until=0
     gallery_ok_until=0
     watcher_restart_at=0
+    loop_count=0
     while true; do
         now_s="$(now_epoch)"
         # Watchdog: restart the volume watcher if it (or getevent) died.
@@ -486,7 +609,7 @@ main() {
                 set -- $ev
                 ev_ts="$2"
                 ev_kind="$3"
-                case "$ev_ts" in ''|*[!0-9]*) ev_ts=$((now_s * 1000)) ;; esac
+                case "$ev_ts" in ''|*[!0-9]*) ev_ts="$(now_ms)" ;; esac
                 if [ "$ev_kind" = "down" ]; then
                     down_since_ms="$ev_ts"
                     if [ "$VOLUME_LONG_PRESS_SECONDS" -eq 0 ] 2>/dev/null; then
@@ -514,7 +637,7 @@ main() {
         fi
         # Long press still held: fire without waiting for release.
         if [ "$VOLUME_LONG_PRESS_SECONDS" -gt 0 ] 2>/dev/null && [ "$down_since_ms" -gt 0 ]; then
-            if [ $((now_s * 1000 - down_since_ms)) -ge $((VOLUME_LONG_PRESS_SECONDS * 1000)) ]; then
+            if [ $(($(now_ms) - down_since_ms)) -ge $((VOLUME_LONG_PRESS_SECONDS * 1000)) ]; then
                 down_since_ms=0
                 volume_fired=1
             fi
@@ -526,7 +649,8 @@ main() {
             [ "$(foreground_package)" = "$TARGET_PACKAGE" ] && foreground_now=1
         fi
         gallery_fired=0
-        if [ "$TRIGGER_GALLERY" = "1" ] && gallery_has_new_image; then
+        loop_count=$((loop_count + 1))
+        if [ "$TRIGGER_GALLERY" = "1" ] && [ $((loop_count % 5)) -eq 0 ] && gallery_has_new_image; then
             gallery_fired=1
             gallery_ok_until=$((now_s + 60))
         fi
@@ -561,7 +685,7 @@ main() {
             [ "$gallery_fired" = "1" ] && on_trigger "gallery-new-image"
         fi
         was_foreground="$foreground_now"
-        sleep "$POLL_SECONDS"
+        sleepf 0.2
     done
 }
 
