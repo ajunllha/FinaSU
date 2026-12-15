@@ -250,7 +250,8 @@ object AutoReinstall {
             val previousDir = prefs.getString("last_deploy_dir", null)
             if (previousDir != null && previousDir != deployDir) {
                 runRoot(
-                    "[ -f /data/local/tmp/.starsu/listener.pid ] && kill \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null; true",
+                    "kill_tree() { for c in \$(pgrep -P \$1 2>/dev/null); do kill_tree \$c; done; kill \$1 2>/dev/null; }; " +
+                    "[ -f /data/local/tmp/.starsu/listener.pid ] && kill_tree \$(cat /data/local/tmp/.starsu/listener.pid) 2>/dev/null; true",
                     "旧目录清理"
                 )
             }
@@ -274,11 +275,12 @@ object AutoReinstall {
                     // command line and kills the deploy before the new
                     // listener is started). pkill -P reaps their
                     // getevent children by parent pid.
-                    "for f in listener.pid .volume_watcher.pid; do " +
+                    "kill_tree() { for c in \$(pgrep -P \$1 2>/dev/null); do kill_tree \$c; done; kill \$1 2>/dev/null; }; " +
+                    "for f in .volume_watcher.pid listener.pid; do " +
                     "[ -f /data/local/tmp/.starsu/\$f ] && { p=\$(cat /data/local/tmp/.starsu/\$f); " +
                     "case \$p in ''|*[!0-9]*) p= ;; esac; " +
                     "if [ -n \"\$p\" ] && tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
-                    "then pkill -P \$p 2>/dev/null; kill \$p 2>/dev/null; fi; }; done; " +
+                    "then kill_tree \$p; fi; }; done; " +
                     // Clear residual locks/state from a killed listener so
                     // the next trigger is not skipped as "in progress".
                     "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
@@ -297,21 +299,23 @@ object AutoReinstall {
                 // and let the final test set the job's exit code. Also
                 // verify the pid really is listener.sh, not a reused pid.
                 runRoot(
-                    "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
+                    // has_event_src: true if any descendant of $1 runs
+                    // getevent (or the evdev dd fallback). Checking the
+                    // watcher's own process tree avoids the old global
+                    // /proc grep false positive (any unrelated getevent
+                    // on the system used to pass verification).
+                    "has_event_src() { for c in \$(pgrep -P \$1 2>/dev/null); do " +
+                        "if tr '\\0' ' ' < /proc/\$c/cmdline 2>/dev/null | grep -Eq '[g]etevent -l|[d]d if=/dev/input'; " +
+                        "then return 0; fi; has_event_src \$c && return 0; done; return 1; }; " +
+                        "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
                         "ok=1; for i in 1 2 3 4 5; do sleep 1; " +
                         "p=\$(cat /data/local/tmp/.starsu/listener.pid 2>/dev/null); " +
                         "w=\$(cat /data/local/tmp/.starsu/.volume_watcher.pid 2>/dev/null); " +
                         "if [ -n \"\$p\" ] && kill -0 \"\$p\" 2>/dev/null && " +
                         "tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
                         "then " +
-                        // Volume watcher must be alive with a getevent
-                        // (or evdev od) child, otherwise key presses
-                        // are never seen even though deploy "succeeded".
                         "if [ \"${if (config.triggerVolume) 1 else 0}\" = 1 ]; then " +
-                        "if [ -n \"\$w\" ] && kill -0 \"\$w\" 2>/dev/null && " +
-                        "for d in /proc/[0-9]*; do " +
-                        "tr '\\0' ' ' < \$d/cmdline 2>/dev/null; echo; done | " +
-                        "grep -Eq '[g]etevent -l|[o]d -v -An'; " +
+                        "if [ -n \"\$w\" ] && kill -0 \"\$w\" 2>/dev/null && has_event_src \$w; " +
                         "then ok=0; break; fi; " +
                         "else ok=0; break; fi; " +
                         "fi; done; [ \$ok -eq 0 ]",

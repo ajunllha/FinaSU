@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.autoreinstall.AutoReinstall
@@ -48,8 +49,13 @@ fun AutoReinstallSettingsSection() {
 
     val invalidPathText = stringResource(R.string.auto_reinstall_deploy_path_invalid)
     var triggerStatus by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(config.enabled) {
-        triggerStatus = AutoReinstall.triggerStatus()
+    // Auto-refresh so watcher-started / first-event / trigger results
+    // show up live while testing key presses on this screen.
+    LaunchedEffect(Unit) {
+        while (true) {
+            triggerStatus = AutoReinstall.triggerStatus()
+            delay(2000)
+        }
     }
 
     fun update(newConfig: AutoReinstall.Config) {

@@ -361,37 +361,42 @@ gallery_has_new_image() {
         -newer "$GALLERY_MARKER" 2>/dev/null | grep -q .
 }
 
-# getevent stdout is fully buffered when piped on some ROMs, so a
-# single key press can sit in the buffer and never reach the reader.
-# Force line buffering: stdbuf first, then a pty via script, then a
-# raw evdev reader as the last resort.
+# Volume-key event source. Plain `getevent -l` is the main path:
+# AOSP getevent disables stdout buffering (setbuf NULL), so events
+# arrive line by line through the pipe; this is what worked on real
+# devices in earlier builds. Do NOT wrap it in stdbuf/script: neither
+# exists in Android toybox, and falling through to a buffered reader
+# silently swallows every key press. Raw evdev is only a fallback for
+# ROMs without getevent, read one 24-byte input_event at a time with
+# dd so no stdio block buffering can hold events back.
 run_evdev() {
     for dev in /dev/input/event*; do
         [ -e "$dev" ] || continue
         (
-            od -v -An -tu1 -w24 "$dev" 2>/dev/null | awk '
-                NF >= 24 {
-                    type = $17 + $18 * 256
-                    code = $19 + $20 * 256
-                    val = $21 + $22 * 256
-                    if (type == 1 && (code == 115 || code == 114)) {
-                        name = (code == 115) ? "KEY_VOLUMEUP" : "KEY_VOLUMEDOWN"
-                        state = (val == 0) ? "UP" : "DOWN"
-                        print name, state
-                        fflush()
-                    }
-                }'
+            while true; do
+                dd if="$dev" bs=24 count=1 2>/dev/null | od -v -An -tu1 | awk '
+                    NF >= 24 {
+                        type = $17 + $18 * 256
+                        code = $19 + $20 * 256
+                        val = $21 + $22 * 256
+                        if (type == 1 && (code == 115 || code == 114)) {
+                            name = (code == 115) ? "KEY_VOLUMEUP" : "KEY_VOLUMEDOWN"
+                            state = (val == 0) ? "UP" : "DOWN"
+                            print name, state
+                        }
+                    }'
+            done
         ) &
     done
     wait
 }
 
 run_getevent() {
-    if command -v stdbuf >/dev/null 2>&1 && stdbuf -oL true 2>/dev/null; then
-        stdbuf -oL -eL getevent -l 2>/dev/null
-    elif command -v script >/dev/null 2>&1; then
-        script -q -c "getevent -l" /dev/null 2>/dev/null | tr -d '\r'
+    if command -v getevent >/dev/null 2>&1; then
+        record_status "watcher-started getevent"
+        getevent -l 2>/dev/null
     else
+        record_status "watcher-started evdev-dd"
         run_evdev
     fi
 }
@@ -401,6 +406,7 @@ start_volume_watcher() {
     rm -f "$VOLUME_EVENT_FILE"
     (
         exec </dev/null
+        first_event=1
         run_getevent | while IFS= read -r line; do
             ts="$(date +%s%3N 2>/dev/null)"
             case "$ts" in ''|*[!0-9]*) ts="$(($(date +%s) * 1000))" ;; esac
@@ -417,7 +423,15 @@ start_volume_watcher() {
                 *KEY_VOLUMEDOWN*UP*)
                     [ "$VOLUME_KEY" = "up" ] || echo "down $ts up" >> "$VOLUME_EVENT_FILE"
                     ;;
+                *)
+                    continue
+                    ;;
             esac
+            # Diagnostics for the settings UI: prove events reach us.
+            if [ "$first_event" = "1" ]; then
+                first_event=0
+                record_status "watcher-first-event $line"
+            fi
         done
     ) &
     echo $! > "$STATE_DIR/.volume_watcher.pid"
