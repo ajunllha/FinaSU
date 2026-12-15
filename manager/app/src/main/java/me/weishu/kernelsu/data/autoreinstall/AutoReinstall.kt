@@ -291,7 +291,8 @@ object AutoReinstall {
                     "rm -rf /data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
                     "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
                     "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
-                    "/data/local/tmp/.starsu/.last_trigger; true"
+                    "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.trigger_status " +
+                    "/data/local/tmp/.starsu/.watcher_first_event; true"
             )
             if (!runRoot(commands.toString(), "部署文件复制")) return@runCatching false
             if (config.enabled) {
@@ -312,6 +313,16 @@ object AutoReinstall {
                     "has_event_src() { for c in \$(pgrep -P \$1 2>/dev/null); do " +
                         "if tr '\\0' ' ' < /proc/\$c/cmdline 2>/dev/null | grep -Eq '[g]etevent -l|[d]d if=/dev/input'; " +
                         "then return 0; fi; has_event_src \$c && return 0; done; return 1; }; " +
+                        // status_ok: trigger_status was cleared at deploy,
+                        // so a watcher-started/first-event line proves this
+                        // run's watcher came up; a getevent-exited line
+                        // proves the opposite. This covers ROMs where
+                        // pgrep -P cannot walk the watcher tree (the
+                        // Build #57 false "部署失败" toast while the
+                        // status already showed watcher-started).
+                        "status_ok() { s=\$(cat /data/local/tmp/.starsu/.trigger_status 2>/dev/null); " +
+                        "case \$s in *watcher-getevent-exited*|*watcher-evdev-exited*|*watcher-no-volume-device*) return 1;; " +
+                        "*watcher-started*|*watcher-first-event*) return 0;; *) return 1;; esac; }; " +
                         "setsid sh $deployDir/listener.sh </dev/null >/dev/null 2>&1 & " +
                         "ok=1; for i in 1 2 3 4 5; do sleep 1; " +
                         "p=\$(cat /data/local/tmp/.starsu/listener.pid 2>/dev/null); " +
@@ -320,7 +331,7 @@ object AutoReinstall {
                         "tr '\\0' ' ' < /proc/\$p/cmdline 2>/dev/null | grep -q listener.sh; " +
                         "then " +
                         "if [ \"${if (config.triggerVolume) 1 else 0}\" = 1 ]; then " +
-                        "if [ -n \"\$w\" ] && kill -0 \"\$w\" 2>/dev/null && has_event_src \$w; " +
+                        "if [ -n \"\$w\" ] && kill -0 \"\$w\" 2>/dev/null && { has_event_src \$w || { [ \$i -ge 3 ] && status_ok; }; }; " +
                         "then ok=0; break; fi; " +
                         "else ok=0; break; fi; " +
                         "fi; done; [ \$ok -eq 0 ]",

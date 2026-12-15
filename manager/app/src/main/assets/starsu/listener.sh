@@ -462,14 +462,18 @@ gallery_has_new_image() {
 #    ROMs: scan /dev/input/event* with `getevent -p`, keep devices
 #    whose caps contain 0072 (VOLUMEDOWN) / 0073 (VOLUMEUP), and
 #    listen to each device explicitly.
-# 2. Redirecting getevent to a file is 4KB block-buffered and sparse
-#    key events never appear: busybox `script -q -c` allocates a pty
-#    so output is line-flushed. (stdbuf/script do not exist in
-#    toybox; busybox ships with KernelSU at /data/adb/ksu/bin.)
-# 3. getevent children drop out: each device loop restarts forever.
-# Events land in per-device files under STATE_DIR (not a log; capped
-# and truncated) and are consumed by byte offset, then normalized
-# into VOLUME_EVENT_FILE for the main loop's press logic.
+# 2. Pipe getevent straight into a read loop. AOSP getevent does not
+#    block-buffer stdout, and the first StarSU build triggered on
+#    device exactly this way. Do NOT route through busybox
+#    `script -q -c` pty + event files: on the test device that chain
+#    produced watcher-started but no getevent process ever stayed
+#    alive as a watcher descendant (apply verification failed) and
+#    no key event ever arrived (Build #56/#57).
+# 3. getevent children drop out: each device loop restarts forever,
+#    and an exit is recorded in the trigger status for diagnosis.
+# Normalized events are appended to VOLUME_EVENT_FILE for the main
+# loop's press logic (which dedupes the same press reported by two
+# devices).
 find_volume_devices() {
     for dev in /dev/input/event*; do
         [ -e "$dev" ] || continue
@@ -499,12 +503,35 @@ run_evdev_device() {
     done
 }
 
+# Parse one getevent/evdev line and append a normalized event.
+# Runs in a pipeline subshell: only appends to VOLUME_EVENT_FILE and
+# records the first event, so no state needs to survive the subshell.
+parse_volume_line() {
+    line="$1"
+    ts="$(now_ms)"
+    case "$line" in
+        *KEY_VOLUMEUP*DOWN*)
+            [ "$VOLUME_KEY" = "down" ] || echo "up $ts down" >> "$VOLUME_EVENT_FILE" ;;
+        *KEY_VOLUMEUP*UP*)
+            [ "$VOLUME_KEY" = "down" ] || echo "up $ts up" >> "$VOLUME_EVENT_FILE" ;;
+        *KEY_VOLUMEDOWN*DOWN*)
+            [ "$VOLUME_KEY" = "up" ] || echo "down $ts down" >> "$VOLUME_EVENT_FILE" ;;
+        *KEY_VOLUMEDOWN*UP*)
+            [ "$VOLUME_KEY" = "up" ] || echo "down $ts up" >> "$VOLUME_EVENT_FILE" ;;
+        *)
+            return 0 ;;
+    esac
+    if [ ! -f "$STATE_DIR/.watcher_first_event" ]; then
+        : > "$STATE_DIR/.watcher_first_event" 2>/dev/null
+        record_status "watcher-first-event $line"
+    fi
+}
+
 start_volume_watcher() {
     [ "$TRIGGER_VOLUME" = "1" ] || return 0
-    rm -f "$VOLUME_EVENT_FILE"
+    rm -f "$VOLUME_EVENT_FILE" "$STATE_DIR/.watcher_first_event"
     (
         exec </dev/null
-        first_event=1
         devices=""
         if command -v "$GETEVENT" >/dev/null 2>&1 || [ -x "$GETEVENT" ]; then
             devices="$(find_volume_devices)"
@@ -513,9 +540,18 @@ start_volume_watcher() {
             record_status "watcher-started evdev-dd"
             for dev in /dev/input/event*; do
                 [ -e "$dev" ] || continue
-                run_evdev_device "$dev" >> "$STATE_DIR/.ev.$(basename "$dev")" 2>/dev/null &
+                (
+                    while true; do
+                        run_evdev_device "$dev" 2>/dev/null | while IFS= read -r line; do
+                            parse_volume_line "$line"
+                        done
+                        record_status "watcher-evdev-exited $dev"
+                        sleepf 1
+                    done
+                ) &
             done
-            devices="$(ls /dev/input/event* 2>/dev/null)"
+            wait
+            exit 0
         elif [ -z "$devices" ]; then
             record_status "watcher-no-volume-device"
             # Keep rescanning: input devices can appear late.
@@ -526,65 +562,20 @@ start_volume_watcher() {
         fi
         record_status "watcher-started getevent $devices"
         for dev in $devices; do
-            evfile="$STATE_DIR/.ev.$(basename "$dev")"
-            : > "$evfile" 2>/dev/null
-            eval "off_$(basename "$dev")=0"
             (
                 while true; do
-                    if have_bb; then
-                        "$BB" script -q -c "$GETEVENT -l $dev" /dev/null >> "$evfile" 2>/dev/null
-                    else
-                        "$GETEVENT" -l "$dev" >> "$evfile" 2>/dev/null
-                    fi
+                    "$GETEVENT" -l "$dev" 2>/dev/null | while IFS= read -r line; do
+                        parse_volume_line "$line"
+                    done
+                    # getevent died (or never started): say so in the
+                    # status instead of silently looking "started",
+                    # then restart it forever.
+                    record_status "watcher-getevent-exited $dev"
                     sleepf 1
                 done
             ) &
         done
-        # Byte-offset consumption of the per-device event files.
-        while true; do
-            for dev in $devices; do
-                name="$(basename "$dev")"
-                evfile="$STATE_DIR/.ev.$name"
-                [ -f "$evfile" ] || continue
-                size="$(wc -c < "$evfile" 2>/dev/null || echo 0)"
-                eval "off=\$off_$name"
-                case "$off" in ''|*[!0-9]*) off=0 ;; esac
-                if [ "$size" -gt 1048576 ]; then
-                    : > "$evfile" 2>/dev/null
-                    eval "off_$name=0"
-                    continue
-                fi
-                [ "$size" -le "$off" ] && continue
-                chunk="$(tail -c +$((off + 1)) "$evfile" 2>/dev/null)"
-                eval "off_$name=$size"
-                printf '%s\n' "$chunk" > "$STATE_DIR/.chunk"
-                while IFS= read -r line; do
-                    ts="$(now_ms)"
-                    case "$line" in
-                        *KEY_VOLUMEUP*DOWN*)
-                            [ "$VOLUME_KEY" = "down" ] || echo "up $ts down" >> "$VOLUME_EVENT_FILE"
-                            ;;
-                        *KEY_VOLUMEUP*UP*)
-                            [ "$VOLUME_KEY" = "down" ] || echo "up $ts up" >> "$VOLUME_EVENT_FILE"
-                            ;;
-                        *KEY_VOLUMEDOWN*DOWN*)
-                            [ "$VOLUME_KEY" = "up" ] || echo "down $ts down" >> "$VOLUME_EVENT_FILE"
-                            ;;
-                        *KEY_VOLUMEDOWN*UP*)
-                            [ "$VOLUME_KEY" = "up" ] || echo "down $ts up" >> "$VOLUME_EVENT_FILE"
-                            ;;
-                        *)
-                            continue
-                            ;;
-                    esac
-                    if [ "$first_event" = "1" ]; then
-                        first_event=0
-                        record_status "watcher-first-event $line"
-                    fi
-                done < "$STATE_DIR/.chunk"
-            done
-            sleepf 0.2
-        done
+        wait
     ) &
     echo $! > "$STATE_DIR/.volume_watcher.pid"
 }
@@ -609,6 +600,9 @@ main() {
     gallery_ok_until=0
     watcher_restart_at=0
     loop_count=0
+    last_ev_key=""
+    last_ev_kind=""
+    last_ev_ts=0
     while true; do
         now_s="$(now_epoch)"
         # Watchdog: restart the volume watcher if it (or getevent) died.
@@ -638,9 +632,22 @@ main() {
             for ev in $events; do
                 IFS="$old_ifs"
                 set -- $ev
+                ev_key="$1"
                 ev_ts="$2"
                 ev_kind="$3"
                 case "$ev_ts" in ''|*[!0-9]*) ev_ts="$(now_ms)" ;; esac
+                # Two input devices can both report the same physical
+                # press; drop an identical key+kind within 100ms so
+                # multi-press counting is not doubled.
+                if [ "$ev_key" = "$last_ev_key" ] && [ "$ev_kind" = "$last_ev_kind" ] \
+                    && [ $((ev_ts - last_ev_ts)) -lt 100 ] && [ $((ev_ts - last_ev_ts)) -ge 0 ]; then
+                    IFS='
+'
+                    continue
+                fi
+                last_ev_key="$ev_key"
+                last_ev_kind="$ev_kind"
+                last_ev_ts="$ev_ts"
                 if [ "$ev_kind" = "down" ]; then
                     down_since_ms="$ev_ts"
                     if [ "$VOLUME_LONG_PRESS_SECONDS" -eq 0 ] 2>/dev/null; then
