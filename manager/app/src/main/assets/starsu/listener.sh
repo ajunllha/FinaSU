@@ -162,11 +162,12 @@ backup_manager_data() {
     [ -d "$data_dir" ] || return 0
     rm -rf "$STATE_DIR/backup" "$BASE_DIR/backup"
     mkdir -p "$STATE_DIR/backup"
-    for sub in shared_prefs files databases; do
-        if [ -d "$data_dir/$sub" ]; then
-            cp -a "$data_dir/$sub" "$STATE_DIR/backup/" 2>/dev/null
-        fi
-    done
+    # Only shared_prefs: restoring databases/files across a reinstall
+    # (new uid, new SELinux category) risks the manager starting to a
+    # black screen when it cannot read its own restored data.
+    if [ -d "$data_dir/shared_prefs" ]; then
+        cp -a "$data_dir/shared_prefs" "$STATE_DIR/backup/" 2>/dev/null
+    fi
     log "manager data backed up"
 }
 
@@ -176,15 +177,25 @@ restore_manager_data() {
     uid="$(dumpsys package "$MANAGER_PACKAGE" 2>/dev/null | grep -m1 'userId=' | sed 's/.*userId=\([0-9]*\).*/\1/')"
     [ -n "$uid" ] || return 0
     am force-stop "$MANAGER_PACKAGE" >/dev/null 2>&1
-    for sub in shared_prefs files databases; do
-        if [ -d "$STATE_DIR/backup/$sub" ]; then
-            rm -rf "${data_dir:?}/$sub"
-            cp -a "$STATE_DIR/backup/$sub" "$data_dir/" 2>/dev/null
-        fi
-    done
+    if [ -d "$STATE_DIR/backup/shared_prefs" ]; then
+        rm -rf "${data_dir:?}/shared_prefs"
+        cp -a "$STATE_DIR/backup/shared_prefs" "$data_dir/" 2>/dev/null
+    fi
     rm -rf "$STATE_DIR/backup"
+    # The reinstalled manager has a new uid and SELinux category:
+    # ownership, modes and labels must all be reset, otherwise the
+    # app cannot read its prefs and can start to a black screen.
     chown -R "$uid:$uid" "$data_dir" 2>/dev/null
+    chmod 700 "$data_dir" "$data_dir/shared_prefs" 2>/dev/null
+    chmod 600 "$data_dir"/shared_prefs/*.xml 2>/dev/null
     restorecon -R "$data_dir" >/dev/null 2>&1
+    # Verify the restored prefs are owned by the new uid; if not,
+    # drop them so the manager starts clean instead of black.
+    owner="$(stat -c %u "$data_dir/shared_prefs" 2>/dev/null)"
+    if [ -n "$owner" ] && [ "$owner" != "$uid" ]; then
+        rm -rf "$data_dir/shared_prefs"
+        record_status "restore-dropped-bad-owner"
+    fi
     log "manager data restored (uid=$uid)"
 }
 
@@ -303,8 +314,10 @@ reinstall_manager() {
         restore_manager_data
         record_status "reinstall-ok"
         log "reinstall ok, launching manager"
+        sleep 1
         su -c "monkey -p '$MANAGER_PACKAGE' -c android.intent.category.LAUNCHER 1 --pct-syskeys 0 --pct-nav 0" </dev/null >/dev/null 2>&1 || \
-            monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+            monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || \
+            am start -n "$MANAGER_PACKAGE/me.weishu.kernelsu.ui.MainActivity" >/dev/null 2>&1
         release_reinstall_lock
     else
         record_status "reinstall-install-failed"

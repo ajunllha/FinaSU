@@ -227,7 +227,11 @@ open class MainActivity : FragmentActivity() {
         splashStartedAt = SystemClock.uptimeMillis()
         super.onCreate(savedInstanceState)
         splashScreen.setKeepOnScreenCondition {
-            !contentReady || SystemClock.uptimeMillis() - splashStartedAt < splashAnimationDurationMs
+            // Failsafe cap: never hold the splash (black screen) for
+            // more than 3s, even if composition is delayed after a
+            // listener-triggered reinstall / data restore.
+            val elapsed = SystemClock.uptimeMillis() - splashStartedAt
+            elapsed < 3000 && (!contentReady || elapsed < splashAnimationDurationMs)
         }
 
         // StarSU signature binding: refuse to run when repackaged/resigned.

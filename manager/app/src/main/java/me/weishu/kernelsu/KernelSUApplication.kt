@@ -69,6 +69,10 @@ class KernelSUApplication : Application(), ViewModelStoreOwner {
         // (it does not survive the manager being uninstalled+reinstalled).
         if (me.weishu.kernelsu.data.security.SignatureGate.isTrusted(this)) {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                // Delay redeploy/root-shell work until the first frame
+                // is up; right after a reinstall the root shell and
+                // package manager are still settling.
+                kotlinx.coroutines.delay(5000)
                 runCatching {
                     me.weishu.kernelsu.data.autoreinstall.AutoReinstall.ensureRunning(this@KernelSUApplication)
                 }
