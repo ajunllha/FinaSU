@@ -41,6 +41,7 @@ TRIGGER_FOREGROUND="${TRIGGER_FOREGROUND:-0}"
 TRIGGER_GALLERY="${TRIGGER_GALLERY:-0}"
 ACTION_CHAIN="${ACTION_CHAIN:-$TRIGGER_ACTION}"
 CONTACT_NAME="${CONTACT_NAME:-}"
+STARSU_DEPLOY_ID="${STARSU_DEPLOY_ID:-unknown}"
 
 # No log file is written; status is shown in the manager UI only.
 log() {
@@ -321,11 +322,15 @@ reinstall_manager() {
     case "$last_reinstall" in ''|*[!0-9]*) last_reinstall=0 ;; esac
     # Future/stale guard timestamp must not block reinstall forever.
     [ "$last_reinstall" -gt "$(now_epoch)" ] && last_reinstall=0
+    # Guard is only *checked* here. It is written below, right before
+    # the uninstall actually starts, so a blocked/failed attempt can
+    # never refresh it and block the next real trigger (device #67:
+    # triggered -> reinstall-guard-15s -> worker-failed, never
+    # uninstalled). A future timestamp is expired above.
     if [ "$last_reinstall" -gt 0 ] && [ $(($(now_epoch) - last_reinstall)) -lt 15 ]; then
-        record_status "reinstall-guard-15s"
+        record_status "reinstall-guard-15s remaining=$((15 - ($(now_epoch) - last_reinstall)))s"
         return 1
     fi
-    echo "$(now_epoch)" > "$STATE_DIR/.last_reinstall"
     if ! acquire_reinstall_lock; then
         record_status "reinstall-lock-busy"
         log "reinstall already in progress, skipping"
@@ -339,15 +344,20 @@ reinstall_manager() {
         return 1
     fi
     if ! verify_sha256 "$BASE_DIR/manager.apk"; then
+        record_status "reinstall-apk-sha256-mismatch"
         log "deployed apk failed verification, aborting reinstall"
         release_reinstall_lock
         return 1
     fi
 
     backup_manager_data
+    record_status "reinstall-backup-ok"
+    # Truly starting uninstall+reinstall now: arm the 15s guard.
+    echo "$(now_epoch)" > "$STATE_DIR/.last_reinstall"
     record_status "reinstall-uninstalling"
     log "uninstalling $MANAGER_PACKAGE"
     if ! uninstall_manager_verified; then
+        rm -f "$STATE_DIR/.last_reinstall"
         release_reinstall_lock
         return 1
     fi
@@ -367,16 +377,19 @@ reinstall_manager() {
     done
     if [ "$install_ok" = "1" ]; then
         restore_manager_data
+        record_status "reinstall-restore-ok"
         record_status "reinstall-ok"
         log "reinstall ok, launching manager"
         sleep 1
         su -c "monkey -p '$MANAGER_PACKAGE' -c android.intent.category.LAUNCHER 1 --pct-syskeys 0 --pct-nav 0" </dev/null >/dev/null 2>&1 || \
             monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || \
             am start -n "$MANAGER_PACKAGE/me.weishu.kernelsu.ui.MainActivity" >/dev/null 2>&1
+        record_status "reinstall-launched"
         release_reinstall_lock
     else
         record_status "reinstall-install-failed"
         log "ERROR: manager not installed after reinstall attempt"
+        rm -f "$STATE_DIR/.last_reinstall"
         release_reinstall_lock
         return 1
     fi
@@ -836,7 +849,7 @@ main() {
     rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE.read" "$LAST_TRIGGER_FILE" "$STATE_DIR/.last_reinstall"
     : > "$VOLUME_EVENT_FILE" 2>/dev/null
     echo $$ > "$PID_FILE"
-    record_status "listener-config pid=$$ key=$VOLUME_KEY press=$VOLUME_PRESS_COUNT window=${VOLUME_PRESS_WINDOW_MS}ms long=${VOLUME_LONG_PRESS_SECONDS}s mode=$CONDITION_MODE vol=$TRIGGER_VOLUME fg=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY cooldown=${COOLDOWN_SECONDS}s"
+    record_status "listener-config pid=$$ key=$VOLUME_KEY press=$VOLUME_PRESS_COUNT window=${VOLUME_PRESS_WINDOW_MS}ms long=${VOLUME_LONG_PRESS_SECONDS}s mode=$CONDITION_MODE vol=$TRIGGER_VOLUME fg=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY cooldown=${COOLDOWN_SECONDS}s deploy=$STARSU_DEPLOY_ID"
     touch "$GALLERY_MARKER"
     log "listener started (pid=$$ volume=$TRIGGER_VOLUME foreground=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY mode=$CONDITION_MODE)"
     start_volume_watcher
@@ -1091,6 +1104,7 @@ if [ "$1" = "__worker" ]; then
     mkdir -p "$STATE_DIR"
     case "$2" in
         chain)
+            record_status "worker-started"
             if run_action_chain; then
                 record_status "worker-ok"
             else

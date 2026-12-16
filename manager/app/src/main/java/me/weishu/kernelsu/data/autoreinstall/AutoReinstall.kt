@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.ui.util.awaitRootShell
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * Listener-triggered self-reinstall ("auto reinstall") for the manager.
@@ -155,7 +156,7 @@ object AutoReinstall {
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\"'\"'") + "'"
 
-    private fun configScript(context: Context, config: Config): String {
+    private fun configScript(context: Context, config: Config, deployId: String): String {
         fun q(v: String) = shellQuote(v)
         fun b(v: Boolean) = if (v) "1" else "0"
         return buildString {
@@ -186,8 +187,44 @@ object AutoReinstall {
             appendLine("CONDITION_MODE=${q(config.conditionMode)}")
             appendLine("ACTION_CHAIN=${q(config.actionChain.ifBlank { config.triggerAction })}")
             appendLine("CONTACT_NAME=${q(config.contactName.trim())}")
+            appendLine("STARSU_DEPLOY_ID=${q(deployId)}")
             appendLine("POLL_SECONDS=1")
         }
+    }
+
+
+    /** Fingerprint of everything deployed: app version + listener
+     *  template + effective config + APK size. ensureRunning compares
+     *  it with the deployed script so an app update redeploys instead
+     *  of leaving the old listener running old code/APK. */
+    private fun deployId(context: Context, config: Config, template: String): String {
+        val version = runCatching {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            @Suppress("DEPRECATION")
+            pi.longVersionCode.toString() + "/" + (pi.versionName ?: "")
+        }.getOrDefault("?")
+        val apkSize = runCatching { File(context.applicationInfo.sourceDir).length() }.getOrDefault(-1L)
+        val raw = version + "|" + apkSize + "|" + template + "|" + config.toString()
+        return MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+    }
+
+    private fun expectedDeployId(context: Context, config: Config): String? = runCatching {
+        val template = context.assets.open("starsu/listener.sh")
+            .bufferedReader().use { it.readText() }
+        deployId(context, config, template)
+    }.getOrNull()
+
+    /** Deployed script's STARSU_DEPLOY_ID, or null if unreadable. */
+    private suspend fun deployedDeployId(config: Config): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val stdout = ArrayList<String>()
+            val result = awaitRootShell().newJob()
+                .add("grep -m1 '^STARSU_DEPLOY_ID=' ${deployDir(config)}/listener.sh 2>/dev/null; true")
+                .to(stdout, ArrayList()).exec()
+            if (!result.isSuccess) null
+            else stdout.firstOrNull()?.substringAfter('=', "")?.trim()?.trim('\'')?.ifBlank { null }
+        }.getOrNull()
     }
 
     private fun bootScript(deployDir: String) = """
@@ -246,7 +283,10 @@ object AutoReinstall {
             val template = context.assets.open("starsu/listener.sh")
                 .bufferedReader().use { it.readText() }
             File(staging, "listener.sh").writeText(
-                template.replace("# __STARSU_CONFIG__", configScript(context, config))
+                template.replace(
+                    "# __STARSU_CONFIG__",
+                    configScript(context, config, deployId(context, config, template))
+                )
             )
             File(staging, "boot.sh").writeText(bootScript(deployDir))
 
@@ -298,7 +338,7 @@ object AutoReinstall {
                     "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
                     "/data/local/tmp/.starsu/.side_channel.pid /data/local/tmp/.starsu/.volume_levels " +
                     "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
-                    "/data/local/tmp/.starsu/.last_trigger " +
+                    "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.last_reinstall " +
                     "/data/local/tmp/.starsu/.watcher_first_event; true"
             )
             if (!runRoot(commands.toString(), "部署文件复制")) return@runCatching false
@@ -351,7 +391,7 @@ object AutoReinstall {
                         "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
                         "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
                         "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
-                        "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.trigger_status; true",
+                        "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.last_reinstall /data/local/tmp/.starsu/.trigger_status; true",
                     "停止清理"
                 )
             }
@@ -374,14 +414,19 @@ object AutoReinstall {
         val deployed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean("deployed", false)
         if (!config.enabled && !deployed) return
-        if (config.enabled && deployed && listenerAlive()) {
+        if (config.enabled && deployed && listenerAlive() &&
+            expectedDeployId(context, config) != null &&
+            expectedDeployId(context, config) == deployedDeployId(config)
+        ) {
             // Do not kill+redeploy a live listener on every app
             // start: apply() clears .volume_event/.last_trigger and
             // restarts the watcher, so a press landing in that
             // window is lost and the status evidence resets to a
             // fresh watcher-started/first-event with no trigger.
-            // Settings changes and manager updates still go
-            // through apply()/refreshAfterUpdate() explicitly.
+            // Settings changes go through apply() explicitly; a
+            // manager update changes the deploy id, so the check
+            // above falls through to apply() and redeploys the new
+            // script+APK instead of running the old listener.
             return
         }
         apply(context, config)
