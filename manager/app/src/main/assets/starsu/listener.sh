@@ -234,6 +234,40 @@ restore_manager_data() {
 # Install manager.apk (+ splits) staged under /data/local/tmp: the deploy
 # dir is root-only (600, adb_data_file), which some ROMs refuse for pm.
 # Verify by pm path output and retry; no log file is written.
+# One pm install attempt; echoes pm's own output (Success / Failure
+# [INSTALL_FAILED_...]) so a failed auto-reinstall leaves evidence in
+# the status file instead of a silent worker-failed (device #69:
+# auto-uninstall worked, auto-reinstall never happened, no reason).
+pm_install_once() {
+    _method="$1"; shift
+    case "$_method" in
+        su)
+            if [ "$#" -gt 1 ]; then
+                su -c "pm install-multiple -r -d -g --user 0 $*" </dev/null 2>&1
+            else
+                su -c "pm install -r -d -g --user 0 '$1'" </dev/null 2>&1
+            fi
+            ;;
+        cmd)
+            if [ "$#" -gt 1 ]; then
+                cmd package install-multiple -r -d -g --user 0 "$@" </dev/null 2>&1
+            else
+                cmd package install -r -d -g --user 0 "$1" </dev/null 2>&1
+            fi
+            ;;
+        stream)
+            cat "$1" | pm install -r -d -g --user 0 -S "$(wc -c < "$1")" 2>&1
+            ;;
+        *)
+            if [ "$#" -gt 1 ]; then
+                pm install-multiple -r -d -g --user 0 "$@" </dev/null 2>&1
+            else
+                pm install -r -d -g --user 0 "$1" </dev/null 2>&1
+            fi
+            ;;
+    esac
+}
+
 install_manager_apk() {
     stage_dir="$STATE_DIR/install"
     rm -rf "$stage_dir"
@@ -246,26 +280,57 @@ install_manager_apk() {
             set -- "$@" "$stage_dir/$(basename "$split")"
         fi
     done
+    chmod 755 "$STATE_DIR" "$stage_dir" 2>/dev/null
     chmod 644 "$stage_dir"/*.apk 2>/dev/null
-    attempt=1
-    while [ "$attempt" -le 3 ]; do
-        if [ "$#" -gt 1 ]; then
-            pm install-multiple -r -d -g --user 0 "$@" >/dev/null 2>&1
-        else
-            # su -c avoids Failed transaction from a non-su session.
-            su -c "pm install -r -d -g --user 0 '$1'" </dev/null >/dev/null 2>&1 || \
-                pm install -r -d -g --user 0 "$1" >/dev/null 2>&1 || \
-                cat "$1" | pm install -r -S "$(wc -c < "$1")" >/dev/null 2>&1
-        fi
-        if [ -n "$(pm path "$MANAGER_PACKAGE" 2>/dev/null)" ]; then
+    # system_server reads the staged APK by path: the stage dir must
+    # carry a label it can read (shell_data_file under /data/local/tmp),
+    # not the root-only label inherited from the deploy dir.
+    restorecon -R "$stage_dir" >/dev/null 2>&1
+    chcon -R u:object_r:shell_data_file:s0 "$stage_dir" >/dev/null 2>&1
+    # Let PackageManager settle after the uninstall before installing.
+    sleep 2
+    for method in su pm cmd stream; do
+        [ "$method" = "stream" ] && [ "$#" -gt 1 ] && continue
+        # No with_timeout here: external timeout cannot run a shell function.
+        out="$(pm_install_once "$method" "$@")"
+        # Verify by end state: package present with a real uid.
+        if [ -n "$(with_timeout 5 pm path "$MANAGER_PACKAGE" 2>/dev/null)" ]; then
+            record_status "reinstall-install-ok method=$method"
             rm -rf "$stage_dir"
             return 0
         fi
-        attempt=$((attempt + 1))
+        first_line="$(printf '%s' "$out" | head -n 1 | cut -c1-120)"
+        record_status "reinstall-install-failed method=$method ${first_line:-no-output}"
         sleep 2
     done
     rm -rf "$stage_dir"
     return 1
+}
+
+# After reinstall the manager has a NEW uid. The kernel throne tracker
+# must rescan packages to recognise the new uid as manager (signature
+# match); a stale cached uid leaves the reinstalled manager with no
+# root (device #69 manual reinstall: no permission). Nudge the rescan
+# by touching packages.list (mtime only, content untouched), make sure
+# the package is enabled/unhidden, fix data labels, and record the new
+# uid + ksud presence so the status shows where root recovery stands.
+post_install_root_recovery() {
+    pm enable "$MANAGER_PACKAGE" >/dev/null 2>&1
+    pm unhide "$MANAGER_PACKAGE" >/dev/null 2>&1
+    touch /data/system/packages.list 2>/dev/null
+    uid="$(with_timeout 5 dumpsys package "$MANAGER_PACKAGE" 2>/dev/null | grep -m1 'userId=' | sed 's/.*userId=\([0-9]*\).*/\1/')"
+    if [ -n "$uid" ]; then
+        chown -R "$uid:$uid" "/data/data/$MANAGER_PACKAGE" 2>/dev/null
+    fi
+    restorecon -R "/data/data/$MANAGER_PACKAGE" >/dev/null 2>&1
+    ksud_state="missing"
+    for k in /data/adb/ksu/bin/ksud /data/adb/ksud; do
+        [ -x "$k" ] && ksud_state="$k" && break
+    done
+    record_status "reinstall-root-recovery uid=${uid:-unknown} ksud=$ksud_state"
+    # Give the throne tracker a moment to rescan before first launch.
+    sleep 2
+    touch /data/system/packages.list 2>/dev/null
 }
 
 install_configured_apk() {
@@ -424,6 +489,7 @@ reinstall_manager() {
     if [ "$install_ok" = "1" ]; then
         restore_manager_data
         record_status "reinstall-restore-ok"
+        post_install_root_recovery
         record_status "reinstall-ok"
         log "reinstall ok, launching manager"
         sleep 1
@@ -1148,6 +1214,10 @@ main() {
 
 # Detached worker: performs the uninstall/install after a trigger.
 if [ "$1" = "__worker" ]; then
+    # Survive AMS process-group cleanup when the manager is uninstalled:
+    # we are already in our own session (setsid), and ignoring HUP/TERM
+    # covers ROMs that signal the whole tree anyway.
+    trap '' HUP TERM INT
     mkdir -p "$STATE_DIR"
     case "$2" in
         chain)
