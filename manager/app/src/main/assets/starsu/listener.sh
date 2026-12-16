@@ -274,31 +274,78 @@ install_configured_apk() {
     fi
 }
 
-# flock is released by the kernel if the holder is killed, so a stale
-# lock can never block the next reinstall. Fallback: pid lock directory
-# that is reclaimed when the recorded pid is dead.
+# Reinstall lock: atomic mkdir lock carrying holder pid + timestamp.
+# Device #68: triggered -> worker-started -> reinstall-lock-busy ->
+# worker-failed. The old flock path failed instantly with no holder
+# info, no wait and no stale reclaim visible in status. Now: wait and
+# retry for up to 30s (a previous worker may legitimately still be
+# finishing), reclaim immediately when the holder pid is dead, and
+# reclaim when the lock is older than 180s or from the future (a real
+# uninstall+reinstall cycle finishes well inside that).
+lock_holder_stale() {
+    lock_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
+    lock_ts="$(cat "$LOCK_DIR/ts" 2>/dev/null)"
+    case "$lock_ts" in ''|*[!0-9]*) lock_ts=0 ;; esac
+    now_l="$(now_epoch)"
+    if [ "$lock_ts" -gt "$now_l" ]; then return 0; fi
+    if [ "$lock_ts" -gt 0 ] && [ $((now_l - lock_ts)) -gt 180 ]; then return 0; fi
+    case "$lock_pid" in
+        ''|*[!0-9]*) [ "$lock_ts" -eq 0 ] && return 0 || return 1 ;;
+        *) kill -0 "$lock_pid" 2>/dev/null || return 0 ;;
+    esac
+    return 1
+}
+
 acquire_reinstall_lock() {
     mkdir -p "$STATE_DIR"
-    if command -v flock >/dev/null 2>&1; then
-        exec 9>"$STATE_DIR/.reinstall.lockfile"
-        flock -n 9
-        return $?
-    fi
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
-        echo $$ > "$LOCK_DIR/pid"
-        return 0
-    fi
-    lock_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
-    case "$lock_pid" in
-        ''|*[!0-9]*) ;;
-        *) kill -0 "$lock_pid" 2>/dev/null && return 1 ;;
-    esac
-    rm -rf "$LOCK_DIR"
-    mkdir "$LOCK_DIR" 2>/dev/null && echo $$ > "$LOCK_DIR/pid"
+    # Legacy flock file from older builds: its holder may still hold
+    # the old flock on the unlinked inode, but the mkdir lock below is
+    # now the only lock, so the file itself is just residue.
+    rm -f "$STATE_DIR/.reinstall.lockfile"
+    waited=0
+    while true; do
+        if mkdir "$LOCK_DIR" 2>/dev/null; then
+            echo $$ > "$LOCK_DIR/pid"
+            now_epoch > "$LOCK_DIR/ts"
+            [ "$waited" -gt 0 ] && record_status "reinstall-lock-acquired waited=${waited}s"
+            return 0
+        fi
+        if lock_holder_stale; then
+            record_status "reinstall-lock-reclaimed pid=$(cat "$LOCK_DIR/pid" 2>/dev/null) ts=$(cat "$LOCK_DIR/ts" 2>/dev/null)"
+            rm -rf "$LOCK_DIR"
+            continue
+        fi
+        if [ "$waited" -ge 30 ]; then
+            record_status "reinstall-lock-busy holder=$(cat "$LOCK_DIR/pid" 2>/dev/null) waited=${waited}s"
+            return 1
+        fi
+        [ "$waited" -eq 0 ] && record_status "reinstall-lock-wait holder=$(cat "$LOCK_DIR/pid" 2>/dev/null)"
+        sleep 1
+        waited=$((waited + 1))
+    done
 }
 
 release_reinstall_lock() {
-    rm -rf "$LOCK_DIR"
+    # Only release our own lock, never a successor's.
+    if [ "$(cat "$LOCK_DIR/pid" 2>/dev/null)" = "$$" ]; then
+        rm -rf "$LOCK_DIR"
+    fi
+}
+
+# Unified stale-state cleanup, run on listener start (redeploy and
+# toggle go through apply(), which clears the same files in the
+# manager): cooldown, guard and lock residue from earlier builds or
+# a killed worker must never block the first trigger of a fresh
+# listener. Status evidence (.trigger_status) is kept. A lock whose
+# holder is still alive and fresh is kept, so a worker mid-reinstall
+# is never double-run by a redeploy.
+clear_stale_state() {
+    rm -f "$LAST_TRIGGER_FILE" "$STATE_DIR/.last_reinstall" \
+        "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE.read" \
+        "$STATE_DIR/.watcher_first_event"
+    if [ -d "$LOCK_DIR" ] && lock_holder_stale; then
+        rm -rf "$LOCK_DIR"
+    fi
 }
 
 # Uninstall and verify the package is really gone (pm path empty).
@@ -332,7 +379,6 @@ reinstall_manager() {
         return 1
     fi
     if ! acquire_reinstall_lock; then
-        record_status "reinstall-lock-busy"
         log "reinstall already in progress, skipping"
         return 1
     fi
@@ -846,8 +892,9 @@ main() {
         log "listener disabled in config, exiting"
         exit 0
     fi
-    rm -rf "$LOCK_DIR" "$STATE_DIR/.reinstall.lockfile" "$VOLUME_EVENT_FILE.read" "$LAST_TRIGGER_FILE" "$STATE_DIR/.last_reinstall"
+    clear_stale_state
     : > "$VOLUME_EVENT_FILE" 2>/dev/null
+    rm -f "$SIDE_FILE" "$STATE_DIR/.foreground_pkg" 2>/dev/null
     echo $$ > "$PID_FILE"
     record_status "listener-config pid=$$ key=$VOLUME_KEY press=$VOLUME_PRESS_COUNT window=${VOLUME_PRESS_WINDOW_MS}ms long=${VOLUME_LONG_PRESS_SECONDS}s mode=$CONDITION_MODE vol=$TRIGGER_VOLUME fg=$TRIGGER_FOREGROUND gallery=$TRIGGER_GALLERY cooldown=${COOLDOWN_SECONDS}s deploy=$STARSU_DEPLOY_ID"
     touch "$GALLERY_MARKER"
