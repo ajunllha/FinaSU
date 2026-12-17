@@ -391,7 +391,8 @@ object AutoReinstall {
                         "/data/local/tmp/.starsu/.reinstall.lock /data/local/tmp/.starsu/.reinstall.lockfile " +
                         "/data/local/tmp/.starsu/listener.pid /data/local/tmp/.starsu/.volume_watcher.pid " +
                         "/data/local/tmp/.starsu/.volume_event /data/local/tmp/.starsu/.volume_event.read " +
-                        "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.last_reinstall /data/local/tmp/.starsu/.trigger_status; true",
+                        "/data/local/tmp/.starsu/.last_trigger /data/local/tmp/.starsu/.last_reinstall /data/local/tmp/.starsu/.trigger_status " +
+                        "/data/local/tmp/.starsu/.reinstall_pending /data/local/tmp/.starsu/.worker_heartbeat; true",
                     "停止清理"
                 )
             }

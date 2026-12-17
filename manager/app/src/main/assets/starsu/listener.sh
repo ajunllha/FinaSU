@@ -27,6 +27,14 @@ GALLERY_MARKER="$STATE_DIR/.gallery_marker"
 VOLUME_EVENT_FILE="$STATE_DIR/.volume_event"
 STATUS_FILE="$STATE_DIR/.trigger_status"
 SIDE_FILE="$STATE_DIR/.volume_levels"
+# Written right before uninstalling the manager, cleared only after a
+# verified reinstall. If the worker is killed by the uninstall itself
+# (device #69/#70: auto-uninstall worked, auto-reinstall never
+# happened and no install evidence was ever written), the listener
+# main loop, a rescue process and the boot script all watch this flag
+# and finish the reinstall independently.
+PENDING_FILE="$STATE_DIR/.reinstall_pending"
+HEARTBEAT_FILE="$STATE_DIR/.worker_heartbeat"
 
 # __STARSU_CONFIG__
 VOLUME_PRESS_COUNT="${VOLUME_PRESS_COUNT:-1}"
@@ -258,6 +266,35 @@ pm_install_once() {
         stream)
             cat "$1" | pm install -r -d -g --user 0 -S "$(wc -c < "$1")" 2>&1
             ;;
+        plain)
+            # No -g: some ROMs reject install+grant-all from a root
+            # shell even though a plain install works.
+            if [ "$#" -gt 1 ]; then
+                pm install-multiple -r -d --user 0 "$@" </dev/null 2>&1
+            else
+                pm install -r -d --user 0 "$1" </dev/null 2>&1
+            fi
+            ;;
+        session)
+            # PackageInstaller session: system_server holds the
+            # session, so it survives even if this shell is killed
+            # mid-commit.
+            _sid_out="$(pm install-create -r -d -g --user 0 </dev/null 2>&1)"
+            _sid="$(printf '%s' "$_sid_out" | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p' | head -n 1)"
+            if [ -z "$_sid" ]; then
+                printf '%s\n' "$_sid_out"
+                return 1
+            fi
+            _idx=0
+            for _apk in "$@"; do
+                if ! pm install-write -S "$(wc -c < "$_apk")" "$_sid" "split$_idx.apk" "$_apk" </dev/null 2>&1; then
+                    pm install-abandon "$_sid" </dev/null >/dev/null 2>&1
+                    return 1
+                fi
+                _idx=$((_idx + 1))
+            done
+            pm install-commit "$_sid" </dev/null 2>&1
+            ;;
         *)
             if [ "$#" -gt 1 ]; then
                 pm install-multiple -r -d -g --user 0 "$@" </dev/null 2>&1
@@ -268,7 +305,18 @@ pm_install_once() {
     esac
 }
 
+# End-state check: package path present AND a uid line in
+# packages.list (pm path alone can lag behind a half-finished
+# install/uninstall on some ROMs).
+manager_installed_uid() {
+    [ -n "$(with_timeout 5 pm path "$MANAGER_PACKAGE" 2>/dev/null)" ] || return 1
+    _uid="$(awk -v p="$MANAGER_PACKAGE" '$1 == p { print $2; exit }' /data/system/packages.list 2>/dev/null)"
+    case "$_uid" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s' "$_uid"
+}
+
 install_manager_apk() {
+    _prefix="${1:-reinstall}"
     stage_dir="$STATE_DIR/install"
     rm -rf "$stage_dir"
     mkdir -p "$stage_dir" || return 1
@@ -289,36 +337,71 @@ install_manager_apk() {
     chcon -R u:object_r:shell_data_file:s0 "$stage_dir" >/dev/null 2>&1
     # Let PackageManager settle after the uninstall before installing.
     sleep 2
-    for method in su pm cmd stream; do
+    for method in su pm cmd plain session stream; do
         [ "$method" = "stream" ] && [ "$#" -gt 1 ] && continue
         # No with_timeout here: external timeout cannot run a shell function.
         out="$(pm_install_once "$method" "$@")"
         # Verify by end state: package present with a real uid.
-        if [ -n "$(with_timeout 5 pm path "$MANAGER_PACKAGE" 2>/dev/null)" ]; then
-            record_status "reinstall-install-ok method=$method"
+        if manager_installed_uid >/dev/null; then
+            record_status "$_prefix-install-ok method=$method"
             rm -rf "$stage_dir"
             return 0
         fi
         first_line="$(printf '%s' "$out" | head -n 1 | cut -c1-120)"
-        record_status "reinstall-install-failed method=$method ${first_line:-no-output}"
+        record_status "$_prefix-install-failed method=$method ${first_line:-no-output}"
         sleep 2
     done
     rm -rf "$stage_dir"
     return 1
 }
 
+# The kernel pkg observer watches /data/system for FS_CREATE|FS_MOVE
+# on packages.list only (kernel/manager/pkg_observer.c MASK_SYSTEM);
+# touch (FS_ATTRIB) never triggers a throne rescan, which is why the
+# old touch-based recovery did nothing on device (#70: manager back
+# but no root, even after reboot the scan must re-crown by signature).
+# Real trigger from shell: atomically rename a byte-identical copy
+# over packages.list (FS_MOVE), preserving owner/mode/SELinux label
+# and verifying the content hash is unchanged before and after.
+trigger_throne_rescan() {
+    pl="/data/system/packages.list"
+    [ -f "$pl" ] || return 1
+    before="$(sha256sum "$pl" 2>/dev/null | awk '{print $1}')"
+    [ -n "$before" ] || return 1
+    owner="$(stat -c %u:%g "$pl" 2>/dev/null)"
+    mode="$(stat -c %a "$pl" 2>/dev/null)"
+    label="$(stat -c %C "$pl" 2>/dev/null)"
+    case "$label" in ''|'?'*) label="$(ls -Zd "$pl" 2>/dev/null | awk '{print $1}')" ;; esac
+    tmp="/data/system/.packages.list.starsu.$$"
+    rm -f "$tmp"
+    cp "$pl" "$tmp" 2>/dev/null || return 1
+    [ -n "$owner" ] && chown "$owner" "$tmp" 2>/dev/null
+    [ -n "$mode" ] && chmod "$mode" "$tmp" 2>/dev/null
+    case "$label" in u:object_r:*) chcon "$label" "$tmp" 2>/dev/null ;; esac
+    if [ "$(sha256sum "$tmp" 2>/dev/null | awk '{print $1}')" != "$before" ]; then
+        rm -f "$tmp"
+        record_status "reinstall-root-recovery rename-abort content-mismatch"
+        return 1
+    fi
+    mv -f "$tmp" "$pl" 2>/dev/null || { rm -f "$tmp"; return 1; }
+    if [ "$(sha256sum "$pl" 2>/dev/null | awk '{print $1}')" != "$before" ]; then
+        record_status "reinstall-root-recovery rename-content-changed"
+        return 1
+    fi
+    return 0
+}
+
 # After reinstall the manager has a NEW uid. The kernel throne tracker
 # must rescan packages to recognise the new uid as manager (signature
-# match); a stale cached uid leaves the reinstalled manager with no
-# root (device #69 manual reinstall: no permission). Nudge the rescan
-# by touching packages.list (mtime only, content untouched), make sure
-# the package is enabled/unhidden, fix data labels, and record the new
-# uid + ksud presence so the status shows where root recovery stands.
+# match); a stale/invalidated manager appid leaves the reinstalled
+# manager with no root (device #69/#70). Trigger the rescan with the
+# atomic rename above (repeated, the first scan can race the install
+# commit), make sure the package is enabled/unhidden, fix data
+# labels, and record uid + ksud + trigger result as evidence.
 post_install_root_recovery() {
     pm enable "$MANAGER_PACKAGE" >/dev/null 2>&1
     pm unhide "$MANAGER_PACKAGE" >/dev/null 2>&1
-    touch /data/system/packages.list 2>/dev/null
-    uid="$(with_timeout 5 dumpsys package "$MANAGER_PACKAGE" 2>/dev/null | grep -m1 'userId=' | sed 's/.*userId=\([0-9]*\).*/\1/')"
+    uid="$(manager_installed_uid 2>/dev/null)"
     if [ -n "$uid" ]; then
         chown -R "$uid:$uid" "/data/data/$MANAGER_PACKAGE" 2>/dev/null
     fi
@@ -327,10 +410,185 @@ post_install_root_recovery() {
     for k in /data/adb/ksu/bin/ksud /data/adb/ksud; do
         [ -x "$k" ] && ksud_state="$k" && break
     done
-    record_status "reinstall-root-recovery uid=${uid:-unknown} ksud=$ksud_state"
-    # Give the throne tracker a moment to rescan before first launch.
-    sleep 2
-    touch /data/system/packages.list 2>/dev/null
+    trigger_state="rename-failed"
+    round=1
+    while [ "$round" -le 3 ]; do
+        if trigger_throne_rescan; then
+            trigger_state="rename-ok"
+        fi
+        sleep 2
+        round=$((round + 1))
+    done
+    record_status "reinstall-root-recovery uid=${uid:-unknown} ksud=$ksud_state trigger=$trigger_state"
+}
+
+# Pre-uninstall precheck: NEVER uninstall unless the reinstall path
+# is proven usable right now (device #69/#70 uninstalled fine and
+# then could not reinstall). Proves: APK present+hash ok, staging
+# copy readable with system-readable label, PackageManager answers,
+# a PackageInstaller session can be created+abandoned with the same
+# flags the real install uses, and /data has room. Any failure
+# aborts BEFORE uninstall with the reason in status.
+precheck_reinstall() {
+    if [ ! -s "$BASE_DIR/manager.apk" ]; then
+        record_status "reinstall-precheck-failed no-apk"
+        return 1
+    fi
+    if ! verify_sha256 "$BASE_DIR/manager.apk"; then
+        record_status "reinstall-precheck-failed apk-sha256-mismatch"
+        return 1
+    fi
+    if [ -z "$(with_timeout 5 pm path android 2>/dev/null)" ]; then
+        record_status "reinstall-precheck-failed pm-unresponsive"
+        return 1
+    fi
+    stage_dir="$STATE_DIR/install"
+    rm -rf "$stage_dir"
+    if ! mkdir -p "$stage_dir" || ! cp -f "$BASE_DIR/manager.apk" "$stage_dir/manager.apk"; then
+        record_status "reinstall-precheck-failed stage-copy"
+        return 1
+    fi
+    chmod 755 "$STATE_DIR" "$stage_dir" 2>/dev/null
+    chmod 644 "$stage_dir/manager.apk" 2>/dev/null
+    restorecon -R "$stage_dir" >/dev/null 2>&1
+    chcon -R u:object_r:shell_data_file:s0 "$stage_dir" >/dev/null 2>&1
+    if [ ! -r "$stage_dir/manager.apk" ]; then
+        record_status "reinstall-precheck-failed stage-unreadable"
+        return 1
+    fi
+    sid_out="$(with_timeout 10 pm install-create -r -d -g --user 0 </dev/null 2>&1)"
+    sid="$(printf '%s' "$sid_out" | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p' | head -n 1)"
+    if [ -z "$sid" ]; then
+        first_line="$(printf '%s' "$sid_out" | head -n 1 | cut -c1-120)"
+        record_status "reinstall-precheck-failed session-create ${first_line:-no-output}"
+        return 1
+    fi
+    pm install-abandon "$sid" </dev/null >/dev/null 2>&1
+    apk_kb=$(( $(wc -c < "$BASE_DIR/manager.apk") / 1024 + 1 ))
+    avail_kb="$(df -k /data 2>/dev/null | awk 'NR==2 {print $4}')"
+    case "$avail_kb" in ''|*[!0-9]*) avail_kb=0 ;; esac
+    if [ "$avail_kb" -gt 0 ] && [ "$avail_kb" -lt $((apk_kb * 2)) ]; then
+        record_status "reinstall-precheck-failed low-space avail=${avail_kb}kb need=$((apk_kb * 2))kb"
+        return 1
+    fi
+    record_status "reinstall-precheck-ok session=ok stage=ok avail=${avail_kb}kb"
+    return 0
+}
+
+# Worker heartbeat: rescue only takes over when this goes stale, so
+# a live worker is never fought over the install.
+start_heartbeat() {
+    (
+        exec </dev/null
+        while kill -0 $$ 2>/dev/null; do
+            printf '%s %s\n' "$(now_epoch)" "$$" > "$HEARTBEAT_FILE" 2>/dev/null
+            sleep 2
+        done
+    ) &
+    HEARTBEAT_PID=$!
+}
+
+stop_heartbeat() {
+    [ -n "$HEARTBEAT_PID" ] && kill "$HEARTBEAT_PID" 2>/dev/null
+    HEARTBEAT_PID=""
+    rm -f "$HEARTBEAT_FILE"
+}
+
+spawn_rescue() {
+    case "$0" in
+        /*) self_path="$0" ;;
+        *) self_path="$BASE_DIR/$(basename "$0")" ;;
+    esac
+    if command -v setsid >/dev/null 2>&1; then
+        STARSU_DETACHED=1 setsid sh "$self_path" __rescue </dev/null >/dev/null 2>&1 &
+    else
+        STARSU_DETACHED=1 nohup sh "$self_path" __rescue </dev/null >/dev/null 2>&1 &
+    fi
+}
+
+launch_manager() {
+    su -c "monkey -p '$MANAGER_PACKAGE' -c android.intent.category.LAUNCHER 1 --pct-syskeys 0 --pct-nav 0" </dev/null >/dev/null 2>&1 || \
+        monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || \
+        am start -n "$MANAGER_PACKAGE/me.weishu.kernelsu.ui.MainActivity" >/dev/null 2>&1
+}
+
+# Rescue watchdog: independent detached process (own session, ignores
+# HUP/TERM/INT, NOT parasitic on any other app). Spawned before the
+# uninstall and also by the listener main loop / boot restart when a
+# pending flag is found. If the worker is killed by the uninstall
+# itself, rescue notices pending + manager missing + stale heartbeat
+# and finishes the install itself; the mkdir lock (dead-holder
+# reclaim) keeps it from double-running with a live worker.
+rescue_main() {
+    trap '' HUP TERM INT
+    mkdir -p "$STATE_DIR"
+    record_status "rescue-started pid=$$"
+    deadline=$(($(now_epoch) + 900))
+    while [ "$(now_epoch)" -lt "$deadline" ]; do
+        if uid="$(manager_installed_uid 2>/dev/null)"; then
+            if [ -f "$PENDING_FILE" ]; then
+                # Manager is back; worker (or a manual install) did
+                # it. Clear pending and re-trigger root recovery in
+                # case the worker died right after installing.
+                rm -f "$PENDING_FILE"
+                record_status "rescue-manager-present uid=$uid"
+                post_install_root_recovery
+            fi
+            return 0
+        fi
+        if [ ! -f "$PENDING_FILE" ]; then
+            return 0
+        fi
+        pending_ts="$(cat "$PENDING_FILE" 2>/dev/null)"
+        case "$pending_ts" in ''|*[!0-9]*) pending_ts=0 ;; esac
+        hb_ts=0
+        hb_pid=""
+        if [ -f "$HEARTBEAT_FILE" ]; then
+            set -- $(cat "$HEARTBEAT_FILE" 2>/dev/null)
+            hb_ts="${1:-0}"
+            hb_pid="${2:-}"
+            case "$hb_ts" in ''|*[!0-9]*) hb_ts=0 ;; esac
+        fi
+        now_r="$(now_epoch)"
+        worker_alive=0
+        case "$hb_pid" in
+            ''|*[!0-9]*) ;;
+            *) kill -0 "$hb_pid" 2>/dev/null && worker_alive=1 ;;
+        esac
+        # Give a live worker room: only take over when the heartbeat
+        # is stale (>25s) or its pid is dead, and pending is not
+        # brand new.
+        if [ $((now_r - pending_ts)) -ge 10 ] \
+            && { [ "$worker_alive" = "0" ] || [ $((now_r - hb_ts)) -gt 25 ]; }; then
+            record_status "rescue-installing pending_age=$((now_r - pending_ts))s hb_age=$((now_r - hb_ts))s worker_alive=$worker_alive"
+            if acquire_reinstall_lock; then
+                # Another rescue/worker may have finished while we
+                # waited for the lock: recheck before installing.
+                if manager_installed_uid >/dev/null 2>&1 || [ ! -f "$PENDING_FILE" ]; then
+                    release_reinstall_lock
+                    continue
+                fi
+                if prepare_apk && install_manager_apk rescue; then
+                    restore_manager_data
+                    record_status "rescue-restore-ok"
+                    post_install_root_recovery
+                    rm -f "$PENDING_FILE" "$STATE_DIR/.last_reinstall"
+                    record_status "rescue-ok"
+                    sleep 1
+                    launch_manager
+                    record_status "rescue-launched"
+                    release_reinstall_lock
+                    return 0
+                fi
+                record_status "rescue-install-failed retrying"
+                release_reinstall_lock
+            fi
+            sleep 5
+        fi
+        sleep 2
+    done
+    record_status "rescue-timeout manager still missing"
+    return 1
 }
 
 install_configured_apk() {
@@ -461,14 +719,27 @@ reinstall_manager() {
         return 1
     fi
 
+    # Prove the reinstall path works BEFORE uninstalling anything.
+    if ! precheck_reinstall; then
+        release_reinstall_lock
+        return 1
+    fi
     backup_manager_data
     record_status "reinstall-backup-ok"
-    # Truly starting uninstall+reinstall now: arm the 15s guard.
+    # Truly starting uninstall+reinstall now: arm the 15s guard,
+    # write the pending flag and spawn the independent rescue
+    # watchdog BEFORE uninstall, so even if this worker is killed
+    # by the uninstall itself the manager still gets reinstalled.
     echo "$(now_epoch)" > "$STATE_DIR/.last_reinstall"
+    echo "$(now_epoch)" > "$PENDING_FILE"
+    start_heartbeat
+    spawn_rescue
+    record_status "reinstall-pending-armed rescue=spawned"
     record_status "reinstall-uninstalling"
     log "uninstalling $MANAGER_PACKAGE"
     if ! uninstall_manager_verified; then
-        rm -f "$STATE_DIR/.last_reinstall"
+        rm -f "$STATE_DIR/.last_reinstall" "$PENDING_FILE"
+        stop_heartbeat
         release_reinstall_lock
         return 1
     fi
@@ -490,18 +761,21 @@ reinstall_manager() {
         restore_manager_data
         record_status "reinstall-restore-ok"
         post_install_root_recovery
+        rm -f "$PENDING_FILE"
         record_status "reinstall-ok"
         log "reinstall ok, launching manager"
         sleep 1
-        su -c "monkey -p '$MANAGER_PACKAGE' -c android.intent.category.LAUNCHER 1 --pct-syskeys 0 --pct-nav 0" </dev/null >/dev/null 2>&1 || \
-            monkey -p "$MANAGER_PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || \
-            am start -n "$MANAGER_PACKAGE/me.weishu.kernelsu.ui.MainActivity" >/dev/null 2>&1
+        launch_manager
         record_status "reinstall-launched"
+        stop_heartbeat
         release_reinstall_lock
     else
-        record_status "reinstall-install-failed"
+        record_status "reinstall-install-failed rescue-will-retry"
         log "ERROR: manager not installed after reinstall attempt"
+        # Keep PENDING_FILE: rescue watchdog keeps retrying the
+        # install independently. Clear only the guard.
         rm -f "$STATE_DIR/.last_reinstall"
+        stop_heartbeat
         release_reinstall_lock
         return 1
     fi
@@ -1204,6 +1478,18 @@ main() {
             [ "$gallery_fired" = "1" ] && on_trigger "gallery-new-image"
         fi
         was_foreground="$foreground_now"
+        # Pending-reinstall watchdog: if a previous worker died
+        # mid-cycle (or the phone rebooted with the manager gone),
+        # spawn rescue. Throttled to every ~5s; rescue itself is
+        # idempotent via pending + lock + heartbeat checks.
+        if [ $((loop_count % 25)) -eq 0 ] && [ -f "$PENDING_FILE" ]; then
+            if manager_installed_uid >/dev/null 2>&1; then
+                rm -f "$PENDING_FILE"
+                record_status "pending-cleared manager-present"
+            else
+                spawn_rescue
+            fi
+        fi
         if [ $((loop_count % 250)) -eq 0 ] && [ -f "$STATUS_FILE" ]; then
             tail -n 40 "$STATUS_FILE" > "$STATUS_FILE.trim" 2>/dev/null \
                 && mv -f "$STATUS_FILE.trim" "$STATUS_FILE" 2>/dev/null
@@ -1211,6 +1497,12 @@ main() {
         sleepf 0.2
     done
 }
+
+# Rescue watchdog entry: independent of worker and listener.
+if [ "$1" = "__rescue" ]; then
+    rescue_main
+    exit $?
+fi
 
 # Detached worker: performs the uninstall/install after a trigger.
 if [ "$1" = "__worker" ]; then
