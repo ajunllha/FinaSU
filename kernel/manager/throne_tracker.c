@@ -38,18 +38,54 @@ void ksu_set_manager_appid(uid_t appid)
 
 #define SYSTEM_PACKAGES_LIST_PATH "/data/system/packages.list"
 
+/*
+ * StarSU: the throne is signature-based, so EVERY app signed with the
+ * manager key is a crowning candidate and the last one scanned used
+ * to win. On device another same-key app (different package) held
+ * root while the reinstalled com.nblo.starsu got none, and no rescan
+ * ever corrected it because a crowned uid still existed. Prefer the
+ * real manager package whenever it is installed; other same-key apps
+ * are only crowned when the preferred package is absent.
+ */
+#ifndef KSU_MANAGER_PACKAGE
+#define KSU_MANAGER_PACKAGE "com.nblo.starsu"
+#endif
+
 struct uid_data {
     struct list_head list;
     u32 uid;
     char package[KSU_MAX_PACKAGE_NAME];
 };
 
-static void crown_manager(const char *apk, struct list_head *uid_data)
+static bool uid_list_has_package(struct list_head *uid_data, const char *package)
+{
+    struct uid_data *np;
+
+    list_for_each_entry (np, uid_data, list) {
+        if (strncmp(np->package, package, KSU_MAX_PACKAGE_NAME) == 0)
+            return true;
+    }
+    return false;
+}
+
+static const char *uid_list_package_of_appid(struct list_head *uid_data, uid_t appid)
+{
+    struct uid_data *np;
+
+    list_for_each_entry (np, uid_data, list) {
+        if (np->uid == appid)
+            return np->package;
+    }
+    return NULL;
+}
+
+/* Returns true when the preferred manager package was crowned. */
+static bool crown_manager(const char *apk, struct list_head *uid_data)
 {
     char pkg[KSU_MAX_PACKAGE_NAME];
     if (get_pkg_from_apk_path(pkg, apk) < 0) {
         pr_err("Failed to get package name from apk path: %s\n", apk);
-        return;
+        return false;
     }
 
     pr_info("manager pkg: %s\n", pkg);
@@ -64,6 +100,7 @@ static void crown_manager(const char *apk, struct list_head *uid_data)
             break;
         }
     }
+    return strncmp(pkg, KSU_MANAGER_PACKAGE, KSU_MAX_PACKAGE_NAME) == 0;
 }
 
 #ifdef CONFIG_KSU_DYNAMIC_MANAGER
@@ -298,12 +335,29 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
                             matched && match.trusted);
 
                     if (matched && match.trusted && match.index >= 0) {
-                        crown_manager(candidate_path, uid_data);
+                        char cand_pkg[KSU_MAX_PACKAGE_NAME];
+                        bool preferred = get_pkg_from_apk_path(cand_pkg, candidate_path) == 0 &&
+                                         strncmp(cand_pkg, KSU_MANAGER_PACKAGE, KSU_MAX_PACKAGE_NAME) == 0;
 
-                        // Manager found, clear APK cache list
-                        list_for_each_entry_safe (cpos, cn, &apk_path_hash_list, list) {
-                            list_del(&cpos->list);
-                            kfree(cpos);
+                        if (!preferred && uid_list_has_package(uid_data, KSU_MANAGER_PACKAGE)) {
+                            /*
+                             * Same-key app, but the real manager is
+                             * installed: never let scan order steal
+                             * the throne from it. Do not cache the
+                             * path either, so a later scan (preferred
+                             * package gone) can still crown it.
+                             */
+                            pr_info("Skipping same-key non-manager %s, %s present\n", candidate_path,
+                                    KSU_MANAGER_PACKAGE);
+                        } else {
+                            if (crown_manager(candidate_path, uid_data))
+                                stop = 1;
+
+                            // Manager found, clear APK cache list
+                            list_for_each_entry_safe (cpos, cn, &apk_path_hash_list, list) {
+                                list_del(&cpos->list);
+                                kfree(cpos);
+                            }
                         }
                     } else {
 #ifdef CONFIG_KSU_DYNAMIC_MANAGER
@@ -455,16 +509,33 @@ static void do_track_throne(bool prune_only)
         }
     }
 
+    /*
+     * A crowned same-key app must not block the real manager: if the
+     * preferred package is installed but the throne sits on another
+     * package, rescan and re-crown. Without this the reinstalled
+     * manager stayed rootless forever (device #69-#71) because the
+     * crowned uid still existed and no search ever ran.
+     */
+    const char *crowned_pkg = manager_exist ? uid_list_package_of_appid(&uid_list, ksu_get_manager_appid()) : NULL;
+    bool throne_stolen = manager_exist && crowned_pkg &&
+                         strncmp(crowned_pkg, KSU_MANAGER_PACKAGE, KSU_MAX_PACKAGE_NAME) != 0 &&
+                         uid_list_has_package(&uid_list, KSU_MANAGER_PACKAGE);
+
     if (!manager_exist) {
         if (ksu_is_manager_appid_valid()) {
             pr_info("manager is uninstalled, invalidate it!\n");
             ksu_invalidate_manager_uid();
-            goto prune;
+            /*
+             * Search in the SAME round instead of bailing to prune:
+             * the reinstall's packages.list event may be the last
+             * one for a long time, and the old code needed a second
+             * event before the new uid could be crowned.
+             */
         }
         pr_info("Searching manager...\n");
         search_manager("/data/app", 2, &uid_list);
         pr_info("Search manager finished\n");
-    } else if (ksu_force_manager_scan) {
+    } else if (throne_stolen || ksu_force_manager_scan) {
         pr_info("Forcing manager search...\n");
         search_manager("/data/app", 2, &uid_list);
         pr_info("Search manager finished\n");

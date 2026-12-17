@@ -33,6 +33,13 @@ SIDE_FILE="$STATE_DIR/.volume_levels"
 # happened and no install evidence was ever written), the listener
 # main loop, a rescue process and the boot script all watch this flag
 # and finish the reinstall independently.
+# Format: "<epoch> armed|uninstalled". The phase matters (device #71:
+# rescue was spawned BEFORE the uninstall, saw the manager still
+# present with a pending flag, cleared the flag and exited -- then
+# the worker died in the uninstall and nobody was left to reinstall).
+# "armed" = uninstall not done yet, manager present is EXPECTED and
+# must not clear the flag; "uninstalled" = manager really gone once,
+# manager present again means the reinstall finished.
 PENDING_FILE="$STATE_DIR/.reinstall_pending"
 HEARTBEAT_FILE="$STATE_DIR/.worker_heartbeat"
 
@@ -512,6 +519,23 @@ launch_manager() {
         am start -n "$MANAGER_PACKAGE/me.weishu.kernelsu.ui.MainActivity" >/dev/null 2>&1
 }
 
+pending_ts() {
+    _pts="$(awk '{print $1}' "$PENDING_FILE" 2>/dev/null)"
+    case "$_pts" in ''|*[!0-9]*) _pts=0 ;; esac
+    printf '%s' "$_pts"
+}
+
+# Legacy pending files (build <= #71) hold only a timestamp; treat
+# them as "uninstalled" so an old flag still gets rescued.
+pending_phase() {
+    _pph="$(awk '{print $2}' "$PENDING_FILE" 2>/dev/null)"
+    case "$_pph" in armed|uninstalled) printf '%s' "$_pph" ;; *) printf 'uninstalled' ;; esac
+}
+
+write_pending() {
+    printf '%s %s\n' "$(now_epoch)" "$1" > "$PENDING_FILE"
+}
+
 # Rescue watchdog: independent detached process (own session, ignores
 # HUP/TERM/INT, NOT parasitic on any other app). Spawned before the
 # uninstall and also by the listener main loop / boot restart when a
@@ -524,23 +548,13 @@ rescue_main() {
     mkdir -p "$STATE_DIR"
     record_status "rescue-started pid=$$"
     deadline=$(($(now_epoch) + 900))
+    waiting_logged=0
     while [ "$(now_epoch)" -lt "$deadline" ]; do
-        if uid="$(manager_installed_uid 2>/dev/null)"; then
-            if [ -f "$PENDING_FILE" ]; then
-                # Manager is back; worker (or a manual install) did
-                # it. Clear pending and re-trigger root recovery in
-                # case the worker died right after installing.
-                rm -f "$PENDING_FILE"
-                record_status "rescue-manager-present uid=$uid"
-                post_install_root_recovery
-            fi
-            return 0
-        fi
         if [ ! -f "$PENDING_FILE" ]; then
             return 0
         fi
-        pending_ts="$(cat "$PENDING_FILE" 2>/dev/null)"
-        case "$pending_ts" in ''|*[!0-9]*) pending_ts=0 ;; esac
+        pending_ts="$(pending_ts)"
+        phase="$(pending_phase)"
         hb_ts=0
         hb_pid=""
         if [ -f "$HEARTBEAT_FILE" ]; then
@@ -555,6 +569,36 @@ rescue_main() {
             ''|*[!0-9]*) ;;
             *) kill -0 "$hb_pid" 2>/dev/null && worker_alive=1 ;;
         esac
+        if uid="$(manager_installed_uid 2>/dev/null)"; then
+            if [ "$phase" = "uninstalled" ]; then
+                # Manager is back after really being gone; worker
+                # (or a manual install) did it. Clear pending and
+                # re-trigger root recovery in case the worker died
+                # right after installing.
+                rm -f "$PENDING_FILE"
+                record_status "rescue-manager-present uid=$uid"
+                post_install_root_recovery
+                return 0
+            fi
+            # Phase "armed": the uninstall has not happened yet, so
+            # the manager being present is expected. NEVER clear
+            # pending or exit here (device #71: rescue exited before
+            # the uninstall, worker died in it, nobody reinstalled).
+            # Only give up if the worker is provably dead before
+            # uninstalling -- then nothing needs reinstalling.
+            if [ $((now_r - pending_ts)) -ge 10 ] \
+                && { [ "$worker_alive" = "0" ] || [ $((now_r - hb_ts)) -gt 25 ]; }; then
+                rm -f "$PENDING_FILE"
+                record_status "rescue-aborted-before-uninstall worker_alive=$worker_alive"
+                return 0
+            fi
+            if [ "$waiting_logged" = "0" ]; then
+                record_status "rescue-waiting-uninstall worker_alive=$worker_alive"
+                waiting_logged=1
+            fi
+            sleep 2
+            continue
+        fi
         # Give a live worker room: only take over when the heartbeat
         # is stale (>25s) or its pid is dead, and pending is not
         # brand new.
@@ -731,7 +775,7 @@ reinstall_manager() {
     # watchdog BEFORE uninstall, so even if this worker is killed
     # by the uninstall itself the manager still gets reinstalled.
     echo "$(now_epoch)" > "$STATE_DIR/.last_reinstall"
-    echo "$(now_epoch)" > "$PENDING_FILE"
+    write_pending armed
     start_heartbeat
     spawn_rescue
     record_status "reinstall-pending-armed rescue=spawned"
@@ -744,6 +788,11 @@ reinstall_manager() {
         return 1
     fi
     record_status "uninstall-ok"
+    # Manager really gone now: flip the phase so rescue/main-loop
+    # know a present manager later means "reinstall finished", and
+    # spawn a second rescue in case the first was killed with us.
+    write_pending uninstalled
+    spawn_rescue
 
     log "installing manager from $BASE_DIR/manager.apk"
     install_ok=0
@@ -1484,8 +1533,19 @@ main() {
         # idempotent via pending + lock + heartbeat checks.
         if [ $((loop_count % 25)) -eq 0 ] && [ -f "$PENDING_FILE" ]; then
             if manager_installed_uid >/dev/null 2>&1; then
-                rm -f "$PENDING_FILE"
-                record_status "pending-cleared manager-present"
+                # Only clear once the manager was really gone and
+                # came back. In "armed" phase it is still present
+                # because the uninstall has not run yet; clearing
+                # here orphaned the reinstall on device #71.
+                if [ "$(pending_phase)" = "uninstalled" ]; then
+                    rm -f "$PENDING_FILE"
+                    record_status "pending-cleared manager-present"
+                elif [ $((now_s - $(pending_ts))) -gt 120 ]; then
+                    # Stale armed flag (e.g. reboot mid-cycle): let
+                    # rescue decide -- it aborts if the worker is
+                    # dead, waits if it is somehow still alive.
+                    spawn_rescue
+                fi
             else
                 spawn_rescue
             fi
