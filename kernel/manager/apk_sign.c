@@ -394,7 +394,7 @@ module_param_cb(ksu_debug_manager_appid, &expected_size_ops, &ksu_debug_manager_
 int get_pkg_from_apk_path(char *pkg, const char *path)
 {
     int len = strlen(path);
-    if (len >= KSU_MAX_PACKAGE_NAME || len < 1)
+    if (len >= 384 || len < 1) /* full /data/app path, not just package */
         return -1;
 
     const char *last_slash = NULL;

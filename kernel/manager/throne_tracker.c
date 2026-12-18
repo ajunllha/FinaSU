@@ -9,6 +9,8 @@
 #include <linux/string.h>
 #include <linux/types.h>
 #include <linux/version.h>
+#include <linux/workqueue.h>
+#include <linux/jiffies.h>
 
 #include "policy/allowlist.h"
 #include "policy/uid_policy.h"
@@ -237,7 +239,8 @@ FILLDIR_RETURN_TYPE my_actor(struct dir_context *ctx, const char *name, int name
         return FILLDIR_ACTOR_CONTINUE;
     }
 
-    if (d_type == DT_DIR && my_ctx->depth > 0 && (my_ctx->stop && !*my_ctx->stop)) {
+    if ((d_type == DT_DIR || d_type == DT_UNKNOWN) && my_ctx->depth > 0 && (my_ctx->stop && !*my_ctx->stop) &&
+        !(namelen == 8 && !memcmp(name, "base.apk", 8))) {
         struct data_path *data = kzalloc(sizeof(struct data_path), GFP_KERNEL);
 
         if (!data) {
@@ -248,7 +251,7 @@ FILLDIR_RETURN_TYPE my_actor(struct dir_context *ctx, const char *name, int name
         strscpy(data->dirpath, dirpath, DATA_PATH_LEN);
         data->depth = my_ctx->depth - 1;
         list_add_tail(&data->list, my_ctx->data_path_list);
-    } else if (d_type == DT_REG && namelen == 8 && !memcmp(name, "base.apk", 8)) {
+    } else if ((d_type == DT_REG || d_type == DT_UNKNOWN) && namelen == 8 && !memcmp(name, "base.apk", 8)) {
         /*
          * Do not score the apk here: match_apk_signature() opens the file, and
          * this callback runs from inside iterate_dir() with the directory lock
@@ -473,6 +476,10 @@ static int read_package_uid(struct file *fp, loff_t line_start, loff_t line_end,
     return 0;
 }
 
+static void throne_retry_workfn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(throne_retry_work, throne_retry_workfn);
+static int throne_retry_count;
+
 static void do_track_throne(bool prune_only)
 {
     const struct cred *old_cred = override_creds(ksu_cred);
@@ -503,9 +510,14 @@ static void do_track_throne(bool prune_only)
         /* Do not read into the next record, including for two-field shared UIDs. */
         int rc = read_package_uid(fp, line_start, count > 0 ? pos - 1 : pos, &uid_list);
         if (rc) {
-            pr_err("update_uid: invalid package record at offset %lld: %d\n", (long long)line_start, rc);
-            parse_ok = false;
-            break;
+            /*
+             * Skip one bad record instead of abandoning the whole
+             * scan: a single long/odd system line used to leave the
+             * preferred manager uncrowned across reboots (#73).
+             * Only a read error (count < 0 above) is fatal.
+             */
+            pr_warn("update_uid: skipping invalid package record at offset %lld: %d\n",
+                    (long long)line_start, rc);
         }
         line_start = pos;
         if (count == 0)
@@ -591,6 +603,26 @@ static void do_track_throne(bool prune_only)
     }
     ksu_force_manager_scan = false;
 
+    /*
+     * StarSU #73: boot_completed scan can run before packages.list /
+     * /data/app are fully ready, and no later event may arrive.
+     * If the preferred manager is installed but still not crowned,
+     * retry a few times instead of staying rootless until reinstall.
+     */
+    {
+        const char *now_pkg = uid_list_package_of_appid(&uid_list, ksu_get_manager_appid());
+        bool preferred_crowned = now_pkg && strncmp(now_pkg, KSU_MANAGER_PACKAGE, KSU_MAX_PACKAGE_NAME) == 0;
+        if (!preferred_crowned &&
+            (uid_list_has_package(&uid_list, KSU_MANAGER_PACKAGE) || !ksu_is_manager_appid_valid()) &&
+            throne_retry_count < 12) {
+            throne_retry_count++;
+            pr_info("Preferred manager not crowned yet, retry %d in 10s\n", throne_retry_count);
+            schedule_delayed_work(&throne_retry_work, msecs_to_jiffies(10000));
+        } else if (preferred_crowned) {
+            throne_retry_count = 0;
+        }
+    }
+
 prune:
     // then prune the allowlist
     ksu_prune_allowlist(is_uid_exist, &uid_list);
@@ -609,6 +641,11 @@ void track_throne(bool prune_only)
     mutex_lock(&throne_lock);
     do_track_throne(prune_only);
     mutex_unlock(&throne_lock);
+}
+
+static void throne_retry_workfn(struct work_struct *work)
+{
+    track_throne(false);
 }
 
 void track_throne_force(void)

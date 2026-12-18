@@ -354,6 +354,14 @@ void ksu_dynamic_manager_note_scanned(uid_t appid, const struct apk_sign_match *
 
         trusted = match->trusted || sign != NULL;
         app->trusted = app->trusted || trusted;
+        /*
+         * StarSU: a trusted-signature manager crowned by the throne
+         * must not stay locked out by a stale strict grant list
+         * naming its previous uid (reinstall changes uid, sibling
+         * keeps its old grant and root, preferred gets none, #73).
+         */
+        if (match->trusted)
+            app->granted = true;
         if (sign)
             app->version_code = sign->version_code;
     }
