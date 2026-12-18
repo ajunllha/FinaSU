@@ -72,6 +72,13 @@ void on_boot_completed(void)
 {
     ksu_boot_completed = true;
     pr_info("on_boot_completed!\n");
-    track_throne(true);
+    /*
+     * Full track, not prune-only: prune-only never searches, so after
+     * a reboot the throne depended entirely on a packages.list event
+     * arriving after the observer was armed. If that event raced or
+     * the preferred manager was not listed yet, a same-key sibling
+     * kept root and com.nblo.starsu stayed rootless (device #72).
+     */
+    track_throne(false);
     ksu_selinux_hide_drop_backup_if_unused();
 }
